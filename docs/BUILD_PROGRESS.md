@@ -8,8 +8,8 @@ merged only after its test passes.
 |---|---|---|
 | M0 | Builds, baseline green, renamed to Tenor | done 2026-11-28 |
 | M1 | Research toolchain image (Lean, gcc/clang, uv, local and LAN models) | done 2026-11-28 |
-| M2 | First proof: research domains, harness-run Lean check | built; awaiting sign-off |
-| M6 | Claude Code and Codex in every role (pulled forward, see below) | built; awaiting sign-off |
+| M2 | First proof: research domains, harness-run Lean check | done 2026-11-28 |
+| M6 | Claude Code and Codex in every role (pulled forward, see below) | done 2026-11-28 |
 | M3 | General goal checks (command, reviewer, human) | not started |
 | M4 | Message board (per task and global) | not started |
 | M5 | Specialists and intent routing | not started |
@@ -320,7 +320,7 @@ Branch: `m6-cli-agents` (on top of M2). Started 2026-11-28.
 | **Task in the container, Codex as goal decomposer, planner and worker**: "Prove `theorem t (a b : Nat) : a + b = b + a`" in domain `math-lean` | done in 65 s. Goal written with statement `∀ a b : Nat, a + b = b + a`; planner issued one intent; worker wrote the file and called `submit_lean_proof`; the harness check passed with no axioms and closed the goal; the task completed. About 340k input tokens (307k of them cached), 1k output |
 | **Harder task, same setup, after the fixes below**: irrationality of the square root of 2 from first principles, with two Mathlib lemmas forbidden | done in 86 s. Goal statement `∀ p q : Nat, 0 < p → 0 < q → p * p ≠ 2 * q * q`; the task's own restriction was recorded as a constraint; the worker wrote a 33-line descent proof with Codex's own shell, fixed one Lean error, and `submit_lean_proof` passed with the three standard axioms. About 335k input tokens (308k cached), 1.5k output |
 | Pausing a task while Codex was working | the Codex process was gone within 2 s |
-| Claude Code | **not run.** The session that built this was not permitted to start a nested Claude Code. Its runner is tested against a fake executable that replays the documented event format, and the flags are the documented ones, but no real Claude Code run has gone through Tenor yet |
+| Claude Code, by the owner on the main stack: login in `cli-login/claude`, profile of format "Claude Code (CLI agent)", connection test | worked (owner's report, 2026-11-28). The build session itself was not permitted to start a nested Claude Code, so a full task with Claude Code in a role has not been observed by it; the runner is otherwise tested against a fake executable replaying the documented event format |
 
 `scripts/verify.sh` with PostgreSQL 16 passed on this branch. Three small fixes landed while it
 ran; `gofmt`, `go vet ./...` and the server and agent test packages were rerun after them and
@@ -337,6 +337,11 @@ Bugs the real runs found, all fixed:
   process's `PATH`.
 - Tenor's interactive shell tools (`shell_open` and friends) were served to the CLI and cannot
   work there. They are no longer served.
+
+### Sign-off
+
+The owner logged in with both CLIs through `cli-login/`, reported that both work, and approved
+on 2026-11-28. M2 and M6 merged into `main`.
 
 ### Not built from the plan
 
