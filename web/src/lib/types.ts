@@ -39,6 +39,7 @@ export interface Task {
   source_task_ids?: string[]; // directly related tasks inherited as read-only context
   archive_blocked_by_task_id?: string; // live direct dependent that must be archived first
   company_ids?: number[]; // associated company scopes; current company assets join the task at creation
+  domain?: TaskDomain; // research domain (fixed at creation)
   coverage_enabled?: boolean; // asset coverage feature switch (fixed at creation, on by default); false = do not compute/show coverage
 }
 
@@ -1903,3 +1904,6 @@ export interface ChatBridge {
   status: ChatBridgeStatus;
   updated_at?: string;
 }
+
+// Research domain of a task: selects its prompts, tool sets and how goals close.
+export type TaskDomain = "pentest" | "math-lean" | "general";

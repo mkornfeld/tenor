@@ -97,6 +97,7 @@ import type {
   TaskAssetMutation,
   TaskAssetScopeMutation,
   TaskCategory,
+  TaskDomain,
   TaskConstraint,
   TaskGoal,
   TaskLLMResolutions,
@@ -305,6 +306,7 @@ export const api = {
     categoryId?: number;
     description: string;
     goal: string;
+    domain?: TaskDomain;
     llmProfileIds?: number[];
     llmRotate?: boolean;
     sourceTaskIds?: string[];
@@ -321,6 +323,7 @@ export const api = {
       category_id: input.categoryId ?? null,
       description: input.description,
       goal: input.goal,
+      domain: input.domain ?? "pentest",
       llm_profile_ids: input.llmProfileIds ?? [],
       llm_rotate: input.llmRotate ?? false,
       source_task_ids: input.sourceTaskIds ?? [],

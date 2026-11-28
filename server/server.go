@@ -277,6 +277,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			}
 			return a.TaskTimeoutWrapupMaxTurns, true
 		})
+		wireLeanChecker(s.execPriv)                                 // harness-run Lean check behind submit_lean_proof
 		wireAgentAugment(m.pg, s.skillDir, s.hostTools, s.execPriv) // wire visible skills/MCP + traffic/orchestration host tools into the agent toolset
 		domainReg := s.buildDomainReg()
 		wireTools(m.pg, domainReg)   // built-in tools table: filter per agent + override description/schema + inject defaults
@@ -1797,6 +1798,7 @@ type createTaskReq struct {
 	CategoryID           *int64   `json:"category_id,omitempty"`
 	Description          string   `json:"description"`
 	Goal                 string   `json:"goal"`
+	Domain               string   `json:"domain,omitempty"`          // research domain: pentest (default), math-lean, general
 	LLMProfileID         *int64   `json:"llm_profile_id,omitempty"`  // the LLM profile to run this task on; omitted/null = use the active profile
 	LLMProfileIDs        []int64  `json:"llm_profile_ids,omitempty"` // ordered task-level profile chain; the first entry takes effect initially
 	SourceTaskIDs        []string `json:"source_task_ids,omitempty"` // direct, read-only inherited source tasks
@@ -1838,7 +1840,19 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	if err := goalGateCheck(req.Goal); err != nil {
+	req.Domain = db.NormalizeTaskDomain(req.Domain)
+	if !db.ValidTaskDomain(req.Domain) {
+		writeErr(w, 400, "unknown domain "+strconv.Quote(req.Domain)+": use one of "+strings.Join(db.TaskDomains, ", "))
+		return
+	}
+	if db.IsResearchDomain(req.Domain) {
+		// The target gate asks for a URL, host or path under test; a research goal
+		// has none. It only has to say something.
+		if strings.TrimSpace(req.Goal) == "" {
+			writeErr(w, 400, "goal is required")
+			return
+		}
+	} else if err := goalGateCheck(req.Goal); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -1883,6 +1897,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		InterceptRules:  interceptRules,
 		LLMRotate:       req.LLMRotate,
 		TargetGate:      req.TargetGate,
+		Domain:          req.Domain,
 	})
 	if err != nil {
 		if errors.Is(err, db.ErrTaskCategoryInvalid) || errors.Is(err, db.ErrTaskCategoryNotFound) {

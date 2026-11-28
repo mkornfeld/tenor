@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	acperm "github.com/Autumn-27/norma/permission"
@@ -165,6 +166,12 @@ type ToolSet struct {
 	// file tools (defaultTools). ingest_bbot opens its file through the run's working
 	// directory below it; empty = the tool refuses every path.
 	workBase string
+	// runDir is the run's working directory, for tools called without a
+	// ToolContext (a relative path resolves here).
+	runDir string
+	// domainKey is the task's research domain, read once (research_tools.go).
+	domainOnce sync.Once
+	domainKey  string
 	// ownerNode is the exploration node that writes attach to: assets this run
 	// touches get anchored to it as lineage/provenance (NOT visibility — the asset
 	// graph is global and shared). Worker = its claimed intent; planner = begin root.
@@ -1476,6 +1483,11 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 			if err != nil || goalNode == nil || goalNode.Kind != db.KindGoal {
 				return actool.Errorf("goal_id must be a goal node of this task (related-task goals are read-only)"), nil
 			}
+			// A goal with a Lean statement is closed by the harness's own check,
+			// never by a judgment call.
+			if goalLeanStatement(goalNode) != "" {
+				return actool.Errorf(fmt.Sprintf("prove_goal refused: goal %d has a Lean statement and closes only when %s passes for it. Have a worker write the proof and submit it.", goal, submitLeanProofName)), nil
+			}
 			evidenceNode, err := t.ts.GetNodeWithSources(ev)
 			if err != nil || evidenceNode == nil || (evidenceNode.Kind != db.KindFact && evidenceNode.Kind != db.KindFinding) {
 				return actool.Errorf("evidence_id must be a fact/finding node of this task or a directly related task"), nil
@@ -1769,6 +1781,7 @@ const (
 	factProvenanceCaptured   = "captured_traffic"  // the quoted bytes came back from the target through the proxy
 	factProvenanceOperator   = "operator_input"    // told to the agent by the human operator
 	factProvenanceUnverified = "unverified"        // no recorded activity carries the evidence
+	factProvenanceHarness    = "harness_check"     // written by the harness after it ran a check itself
 )
 
 // factCaptureWindowBefore/After bound the proxy captures considered part of one
@@ -2050,6 +2063,9 @@ func (t *ToolSet) addOneHint(it hintItem) (int64, error) {
 type goalItem struct {
 	Text      string `json:"text"`
 	VulnClass string `json:"vulnclass"`
+	// LeanStatement is the goal as a Lean 4 proposition (math-lean tasks). A goal
+	// that carries one closes only through submit_lean_proof.
+	LeanStatement string `json:"lean_statement"`
 }
 
 // addOneGoal attaches a goal node (open) to the exploration graph: linked to the
@@ -2057,12 +2073,22 @@ type goalItem struct {
 // the goals decomposer's writes record "goals", the main agent's runtime writes
 // record "human". Waking the planner is done once by setGoals after the whole batch
 // (see below); this only persists.
-func (t *ToolSet) addOneGoal(it goalItem) (int64, error) {
+func (t *ToolSet) addOneGoal(ctx context.Context, it goalItem) (int64, error) {
 	text := strings.TrimSpace(it.Text)
 	if text == "" {
 		return 0, fmt.Errorf("text must not be empty")
 	}
 	payload := map[string]any{"text": text}
+	lean := strings.TrimSpace(it.LeanStatement)
+	if lean == "" && t.mathLean() {
+		return 0, fmt.Errorf("lean_statement is required in a math-lean task: give the goal as a Lean 4 proposition (with Mathlib), for example \"∀ a b : Nat, a + b = b + a\"")
+	}
+	if lean != "" {
+		if err := checkGoalStatement(ctx, lean); err != nil {
+			return 0, err
+		}
+		payload["lean_statement"] = lean
+	}
 	if vc := strings.TrimSpace(it.VulnClass); vc != "" {
 		payload["vulnclass"] = vc
 	}
@@ -2090,12 +2116,13 @@ func (t *ToolSet) setGoals() actool.CoreTool {
 			"★Batch preferred: put multiple goals in the goals array in a single submission; the returned ids match it in length and order (failed items get id=0, details in errors). For a single goal, omit goals and pass the top-level text.\n"+
 			"vulnclass is optional: the corresponding vulnerability class (e.g. SQLi/IDOR); leave empty for business-logic goals. Whether a goal is met is judged and marked met by the system; this tool only adds.",
 		obj(map[string]any{
-			"task_id":   str("optional: target task id (required when called from a task-less chat agent such as Auto)"),
-			"goals":     map[string]any{"type": "array", "description": "[Prefer this] array of goals to add, processed in order. Each element: text (required, an independently verifiable final goal) + vulnclass (optional). The returned ids match this array in length and order.", "items": map[string]any{"type": "object"}},
-			"text":      str("[single] one independently verifiable final goal"),
-			"vulnclass": str("[single] the corresponding vulnerability class (if clear), e.g. SQLi/IDOR; may be empty for business-logic goals"),
+			"task_id":        str("optional: target task id (required when called from a task-less chat agent such as Auto)"),
+			"goals":          map[string]any{"type": "array", "description": "[Prefer this] array of goals to add, processed in order. Each element: text (required, an independently verifiable final goal) + vulnclass (optional). The returned ids match this array in length and order.", "items": map[string]any{"type": "object"}},
+			"text":           str("[single] one independently verifiable final goal"),
+			"vulnclass":      str("[single] the corresponding vulnerability class (if clear), e.g. SQLi/IDOR; may be empty for business-logic goals"),
+			"lean_statement": str("[single; math-lean tasks] the goal as a Lean 4 proposition, a term of type Prop that elaborates with `import Mathlib` and nothing else in scope, e.g. \"∀ a b : Nat, a + b = b + a\". Not a `theorem` declaration and no proof. Required for every goal of a math-lean task (also inside the goals array); the harness checks that Lean accepts it. Such a goal closes only when submit_lean_proof passes."),
 		}),
-		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.ts == nil {
 				return actool.Errorf("set_goals is not enabled: ExplorationStore is not initialized"), nil
 			}
@@ -2114,7 +2141,7 @@ func (t *ToolSet) setGoals() actool.CoreTool {
 			errs := map[string]string{}
 			var addedTexts []string
 			for i, it := range items {
-				id, err := t.addOneGoal(it)
+				id, err := t.addOneGoal(ctx, it)
 				if err != nil {
 					errs[strconv.Itoa(i)] = err.Error()
 					continue
