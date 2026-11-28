@@ -85,11 +85,17 @@ Not yet tested:
 - `scripts/verify.sh --full` (race tests and the web static build).
 - The GitHub Actions workflows, which have not run on this fork.
 
+### Renames (2026-11-28)
+
+- GitHub repository renamed to `mkornfeld/tenor` by the owner; `origin` points at
+  `git@github.com:mkornfeld/tenor.git` and `git ls-remote` succeeds.
+- Checkout directory renamed to `tenor`. A `mathtex` symlink beside it keeps old paths working
+  and can be deleted once nothing uses it.
+- The stack was restarted from the new path and answers on :8787.
+
 ### Still to do in M0
 
-- Rename the GitHub repository to `tenor` and point `origin` at it. The `gh` CLI is not
-  installed on this machine, so this needs the owner or a `gh` login.
-- Rename the checkout directory to `tenor`.
+- Owner's check of the UI (setup, start a task), then merge `m0-baseline-rename` into `main`.
 
 ### Open items
 
