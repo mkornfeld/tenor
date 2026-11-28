@@ -39,6 +39,16 @@ function rich(s: string): React.ReactNode[] {
   return s.split(/<b>(.*?)<\/b>/).map((part, i) => (i % 2 === 1 ? <b key={i}>{part}</b> : part));
 }
 
+// Self-hosted model servers that speak the OpenAI chat API without a key. All use
+// the "ollama" profile format, which is that wire format with no key required.
+// host.docker.internal is this machine as seen from the container.
+const LOCAL_SERVER_PRESETS: { name: string; baseUrl: string }[] = [
+  { name: "Ollama", baseUrl: "http://host.docker.internal:11434/v1" },
+  { name: "llama.cpp", baseUrl: "http://host.docker.internal:8080/v1" },
+  { name: "vLLM", baseUrl: "http://host.docker.internal:8000/v1" },
+  { name: "LM Studio", baseUrl: "http://host.docker.internal:1234/v1" },
+];
+
 // The thinking switch (thinking.type) and the thinking effort (reasoning_effort) are two [independent] fields,
 // each set on its own — some APIs have no thinking field and activate thinking via the effort parameter alone, hence the decoupling.
 // An empty string in storage = the field is [not sent]; Radix Select rejects an empty value, so the UI uses "none"
@@ -460,11 +470,20 @@ function ProfileSheet({
         format === "openai" ? toStore(maxTokensField) : "",
       );
       // Show the reply too: only when the model demonstrably spoke is this the same as working inside a session.
-      if (r.ok)
+      if (r.ok) {
         toast.success(t("Connected · {latency}ms · {model}", { latency: r.latency_ms ?? "?", model: r.model ?? model }), {
           description: r.reply ? t("Reply: {reply}", { reply: r.reply }) : undefined,
         });
-      else toast.error(t("Connection failed: {error}", { error: r.error ?? t("unknown") }));
+        // Agents work through tool calls. A self-hosted server can answer chat and still not return them for this model.
+        if (r.tool_calling === true) toast.success(t("Tool calling works"));
+        else if (r.tool_calling === false)
+          toast.warning(t("Tool calling failed"), {
+            description: t("{note}. Agents need tool calls, so this model cannot run tasks until that is fixed.", {
+              note: r.tool_calling_note ?? t("unknown"),
+            }),
+            duration: 15000,
+          });
+      } else toast.error(t("Connection failed: {error}", { error: r.error ?? t("unknown") }));
     } catch (e) {
       toast.error(t("Test error: {error}", { error: (e as Error).message }));
     } finally {
@@ -671,6 +690,29 @@ function ProfileSheet({
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
             />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-muted-foreground text-xs">{t("Local server:")}</span>
+              {LOCAL_SERVER_PRESETS.map((preset) => (
+                <Button
+                  key={preset.name}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-6 px-2 text-xs"
+                  onClick={() => {
+                    setFormat("ollama");
+                    setBaseUrl(preset.baseUrl);
+                  }}
+                >
+                  {preset.name}
+                </Button>
+              ))}
+            </div>
+            <p className="text-muted-foreground text-xs">
+              {t(
+                "A preset selects the keyless OpenAI-compatible format and the server's default port on this machine. For a server elsewhere on your network, replace the host with its address, and add its host:port under Settings → Private model servers so the model list can be fetched.",
+              )}
+            </p>
           </div>
 
           {format === "bedrock-gateway" && (

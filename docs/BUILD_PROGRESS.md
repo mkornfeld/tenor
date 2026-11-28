@@ -150,10 +150,46 @@ Image size grew from 6.0 GB to 20.3 GB (Mathlib build 7.4 GB, Lean toolchain 3.2
   `go build ./...` then fails on `data/exec-home`. Worked around by writing a `go.mod` marker
   into `data/` from inside the container. Needs a permanent fix.
 
+### Model support (2026-11-28)
+
+GLM, Kimi, DeepSeek and other open models run through a local model server, and Tenor talks to
+the server. Ollama, llama.cpp, vLLM and LM Studio all speak the OpenAI chat API, which the
+existing profile formats cover; the hosted DeepSeek, Moonshot and Zhipu APIs work as ordinary
+API profiles.
+
+- Connection test: with `check_tools` (sent by the UI's test button) a passing test is followed
+  by one request that asks the model to call a tool. The result is shown as "Tool calling
+  works" or a warning that says what is missing, including the case where the server prints the
+  call as text because its tool-call parser is not enabled. The probe is opt-in so existing
+  callers still make exactly one request.
+- Settings page: "Private model servers", a stored `host:port` allow-list merged with
+  `TENOR_LLM_PRIVATE_ENDPOINTS`, so the model list can be fetched from a LAN server without a
+  restart. A malformed entry is rejected by name.
+- LLM profile form: presets for Ollama, llama.cpp, vLLM and LM Studio. Each selects the keyless
+  OpenAI-compatible format (stored as `ollama`) and the server's default port on
+  `host.docker.internal`.
+
+| Check | Result |
+|---|---|
+| `scripts/verify.sh` on the branch, with PostgreSQL 16 | passed |
+| Tool-calling probe against fake servers (structured call, text answer, call printed as text, wrong tool, HTTP 400, streaming) | pass |
+| Allow-list parsing and guard construction | pass |
+| Web type-check and translation dictionary check | pass |
+| From the container, `curl http://host.docker.internal:18080/v1/models` against a stand-in server on the host | reachable |
+| Rebuilt image serves the new UI | yes |
+
+Not yet tested:
+
+- A real model server. None is installed on this machine (no GPU, 15 GB RAM), so the presets,
+  model listing and the tool-calling check have not been exercised against Ollama, llama.cpp,
+  vLLM or LM Studio.
+- The new settings card and preset buttons in a browser.
+
+One detour worth knowing: the first version ran the tool probe on every connection test, which
+broke four server tests that assert a single request per test. Making it opt-in fixed them.
+
 ### Still to do in M1
 
-- A setting and UI editor for the private model endpoints used by model listing.
-- Presets for Ollama, llama.cpp, vLLM and LM Studio in the LLM profile form.
-- A tool-calling check in the connection test.
-- Test against a real local or LAN model server (none is installed on this machine).
-- Full `scripts/verify.sh` run on the branch.
+- Owner's test with a real local or LAN model server, and a look at the two new UI pieces.
+- A permanent fix for `go build ./...` failing when the stack's `data/` directory sits inside
+  the checkout.

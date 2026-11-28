@@ -1162,7 +1162,16 @@ export const api = {
     max_tokens_field?: string, // ""=max_tokens | "max_completion_tokens"; omitted = the stored profile's choice
   ) =>
     // reply = the model's actual reply (truncated); the backend marks a profile that replies with nothing as failed
-    post<{ ok: boolean; error?: string; latency_ms?: number; model?: string; reply?: string }>("/llm/test", {
+    post<{
+      ok: boolean;
+      error?: string;
+      latency_ms?: number;
+      model?: string;
+      reply?: string;
+      // Whether the model returned a structured tool call when asked to (requested with check_tools); absent if the probe could not run.
+      tool_calling?: boolean;
+      tool_calling_note?: string;
+    }>("/llm/test", {
       provider,
       model,
       base_url,
@@ -1176,6 +1185,8 @@ export const api = {
       user_agent,
       custom_headers,
       max_tokens_field,
+      // Also probe tool calling: agents cannot run on a model that does not return tool calls.
+      check_tools: true,
     }),
   llmProfiles: () => get<{ profiles: LLMProfile[] }>("/llm/profiles").then((r) => arr(r.profiles)),
   saveLLMProfile: (p: {

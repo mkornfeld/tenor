@@ -2752,5 +2752,14 @@
   "Only for a self-hosted Bot API server or a relay. Changing it requires entering the token again.": "Yalnızca kendi barındırdığınız bir Bot API sunucusu veya aktarıcı için. Değiştirirseniz token'ı yeniden girmeniz gerekir.",
   "The bot uses long polling, so Tenor opens no inbound port. Messages it sends contain summaries and links, never evidence bodies or credentials.": "Bot uzun yoklama kullanır, bu yüzden Tenor gelen bağlantılar için port açmaz. Gönderdiği mesajlar yalnızca özet ve bağlantı içerir; asla kanıt gövdesi veya kimlik bilgisi içermez.",
   "The bot is off. Enter a token and switch it on.": "Bot kapalı. Bir token girin ve botu açın.",
-  "No chat is allowed yet: the bot refuses every chat and replies with its chat ID. Add your chat ID here to start using it.": "Henüz hiçbir sohbete izin verilmedi: bot her sohbeti reddeder ve sohbet kimliğini yanıtında bildirir. Kullanmaya başlamak için sohbet kimliğinizi buraya ekleyin."
+  "No chat is allowed yet: the bot refuses every chat and replies with its chat ID. Add your chat ID here to start using it.": "Henüz hiçbir sohbete izin verilmedi: bot her sohbeti reddeder ve sohbet kimliğini yanıtında bildirir. Kullanmaya başlamak için sohbet kimliğinizi buraya ekleyin.",
+  "Tool calling works": "Araç çağırma çalışıyor",
+  "Tool calling failed": "Araç çağırma başarısız",
+  "{note}. Agents need tool calls, so this model cannot run tasks until that is fixed.": "{note}. Ajanlar araç çağrılarına ihtiyaç duyar; bu düzeltilene kadar bu model görev çalıştıramaz.",
+  "Local server:": "Yerel sunucu:",
+  "A preset selects the keyless OpenAI-compatible format and the server's default port on this machine. For a server elsewhere on your network, replace the host with its address, and add its host:port under Settings → Private model servers so the model list can be fetched.": "Bir ön ayar, anahtarsız OpenAI uyumlu biçimi ve sunucunun bu makinedeki varsayılan bağlantı noktasını seçer. Ağınızdaki başka bir sunucu için ana makineyi onun adresiyle değiştirin ve model listesinin alınabilmesi için host:port değerini Ayarlar → Özel model sunucuları altına ekleyin.",
+  "Saved private model servers": "Özel model sunucuları kaydedildi",
+  "Private model servers": "Özel model sunucuları",
+  "Model servers on this machine or your local network, as host:port, separated by commas. Agents can already call a model at a private address; this list is what lets the model list be fetched from one.": "Bu makinedeki veya yerel ağınızdaki model sunucuları; host:port biçiminde, virgülle ayrılmış. Ajanlar özel adresteki bir modeli zaten çağırabilir; bu liste, böyle bir sunucudan model listesinin alınmasını sağlar.",
+  "Also allowed by the server environment: {list}": "Sunucu ortamı tarafından da izin verilenler: {list}"
 }

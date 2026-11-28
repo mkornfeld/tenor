@@ -2576,10 +2576,51 @@ type modelURLGuard struct {
 }
 
 func newModelURLGuard(s *Server) *modelURLGuard {
-	return &modelURLGuard{
-		s:                s,
-		privateEndpoints: parsePrivateModelEndpoints(os.Getenv(LLMPrivateEndpointsEnv)),
+	endpoints := parsePrivateModelEndpoints(os.Getenv(LLMPrivateEndpointsEnv))
+	for e := range parsePrivateModelEndpoints(s.storedPrivateModelEndpoints()) {
+		endpoints[e] = true
 	}
+	return &modelURLGuard{s: s, privateEndpoints: endpoints}
+}
+
+// settingLLMPrivateEndpoints holds the same host:port allow-list as
+// LLMPrivateEndpointsEnv, editable from the settings page. The two are merged, so
+// an operator can name a model server on the LAN without restarting the server.
+const settingLLMPrivateEndpoints = "llm_private_endpoints"
+
+func (s *Server) storedPrivateModelEndpoints() string {
+	if s == nil || s.m == nil || s.m.pg == nil {
+		return ""
+	}
+	v, _, _ := s.m.pg.GetSetting(settingLLMPrivateEndpoints)
+	return v
+}
+
+// normalizePrivateModelEndpoints validates a comma- or newline-separated list of
+// host:port entries and returns it in stored form. Unlike the environment
+// variable, where a bad entry is skipped, a bad entry typed into the settings
+// page is an error naming it: silently dropping it would leave the operator
+// wondering why the endpoint is still refused.
+func normalizePrivateModelEndpoints(raw string) (string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for _, entry := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == '\n' || r == '\r' }) {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		parsed := parsePrivateModelEndpoints(entry)
+		if len(parsed) != 1 {
+			return "", fmt.Errorf("%q is not a host:port endpoint (for example 192.168.1.50:8000)", entry)
+		}
+		for e := range parsed {
+			if !seen[e] {
+				seen[e] = true
+				out = append(out, e)
+			}
+		}
+	}
+	return strings.Join(out, ","), nil
 }
 
 func (g *modelURLGuard) allowDialAddr(addr netip.Addr, port int) {

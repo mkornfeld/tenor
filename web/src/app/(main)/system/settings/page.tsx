@@ -51,6 +51,8 @@ export default function SystemSettingsPage() {
   const [saving, setSaving] = React.useState(false);
   const [savingKey, setSavingKey] = React.useState(false);
   const [pyInterp, setPyInterp] = React.useState("");
+  const [privateEndpoints, setPrivateEndpoints] = React.useState("");
+  const [privateEndpointsEnv, setPrivateEndpointsEnv] = React.useState("");
   const [workers, setWorkers] = React.useState("3");
   const [savingWorkers, setSavingWorkers] = React.useState(false);
   // Operation constraint injection scope (both on by default).
@@ -72,6 +74,8 @@ export default function SystemSettingsPage() {
     setProxyInput(s.web_search_proxy ?? "");
     setGlobalProxyInput(s.global_proxy ?? "");
     setPyInterp(s.python_interpreter ?? "");
+    setPrivateEndpoints(s.llm_private_endpoints ?? "");
+    setPrivateEndpointsEnv(s.llm_private_endpoints_env ?? "");
     setWorkers(String(s.workers ?? 3));
     setInjectPlanner(s.constraints_inject_planner !== false);
     setInjectWorker(s.constraints_inject_worker !== false);
@@ -102,6 +106,17 @@ export default function SystemSettingsPage() {
       .then((s) => {
         apply(s);
         toast.success(t("Saved Python interpreter config"));
+      })
+      .catch((e) => toast.error(t("Save failed: {error}", { error: (e as Error).message })))
+      .finally(() => setSaving(false));
+  };
+  const savePrivateEndpoints = () => {
+    setSaving(true);
+    api
+      .setSettings({ llm_private_endpoints: privateEndpoints.trim() })
+      .then((s) => {
+        apply(s);
+        toast.success(t("Saved private model servers"));
       })
       .catch((e) => toast.error(t("Save failed: {error}", { error: (e as Error).message })))
       .finally(() => setSaving(false));
@@ -737,6 +752,39 @@ export default function SystemSettingsPage() {
                   {testing ? t("Testing…") : t("Test search")}
                 </Button>
               </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="mb-4 break-inside-avoid md:mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <RadioTowerIcon className="size-4" />
+              {t("Private model servers")}
+            </CardTitle>
+            <CardDescription>
+              {t(
+                "Model servers on this machine or your local network, as host:port, separated by commas. Agents can already call a model at a private address; this list is what lets the model list be fetched from one.",
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <Input
+                className="font-mono text-sm"
+                placeholder="host.docker.internal:11434, 192.168.1.50:8000"
+                value={privateEndpoints}
+                disabled={!loaded || saving}
+                onChange={(e) => setPrivateEndpoints(e.target.value)}
+              />
+              <Button onClick={savePrivateEndpoints} disabled={!loaded || saving}>
+                {t("Save")}
+              </Button>
+            </div>
+            {privateEndpointsEnv && (
+              <p className="text-muted-foreground text-xs">
+                {t("Also allowed by the server environment: {list}", { list: privateEndpointsEnv })}
+              </p>
             )}
           </CardContent>
         </Card>
