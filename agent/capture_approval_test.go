@@ -5,26 +5,26 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/guard"
-	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/permission"
 	"github.com/Autumn-27/norma/tool"
+	"github.com/mkornfeld/tenor/db"
+	"github.com/mkornfeld/tenor/guard"
+	"github.com/mkornfeld/tenor/intercept"
 )
 
 // Exercise the actual SDK event -> hook -> execution -> result path. No real
 // model or command is used; the probe tool only returns a fixed string.
 func TestCaptureApprovalLifecycle(t *testing.T) {
-	// Known failure with a freshly seeded database (BaaRai/ARTEX#9). Repro:
-	//   ARTEX_PG_DSN=postgres://artex:testpass@localhost:5432/artextest_agent \
+	// Known failure with a freshly seeded database (mkornfeld/tenor#9). Repro:
+	//   TENOR_PG_DSN=postgres://tenor:testpass@localhost:5432/tenortest_agent \
 	//     go test ./agent -run TestCaptureApprovalLifecycle -count=1 -v
 	// The checks after ListTaskIntercepts / GetInterceptDetail and the
 	// "unexpected review" t.Fatalf below fail before any other test has seeded
 	// intercept state. Keep this skipped until the fresh-DB setup is fixed;
 	// do not simply delete the skip.
-	t.Skip("known failure with a fresh database; repro and failing assertion documented above; BaaRai/ARTEX#9")
+	t.Skip("known failure with a fresh database; repro and failing assertion documented above; mkornfeld/tenor#9")
 	dsn, _, err := db.DSN()
 	if err != nil {
 		db.SkipPGUnavailable(t, err)

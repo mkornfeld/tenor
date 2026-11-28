@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify ARTEX locally, reproducing the checks from .github/workflows/ci.yml.
+# Verify Tenor locally, reproducing the checks from .github/workflows/ci.yml.
 #
 # Usage:
 #   scripts/verify.sh [--full] [--security] [--go-only] [--web-only] [--keep-going]
@@ -93,14 +93,14 @@ if want_go; then
     exit 1
   fi
 
-  if [ -z "${ARTEX_PG_DSN:-}" ]; then
-    printf 'note: ARTEX_PG_DSN is unset; PostgreSQL-dependent tests will skip themselves\n'
+  if [ -z "${TENOR_PG_DSN:-}" ]; then
+    printf 'note: TENOR_PG_DSN is unset; PostgreSQL-dependent tests will skip themselves\n'
   fi
 
   check_gofmt() {
     local -a files=()
     local out
-    mapfile -t files < <(git ls-files '*.go')
+    mapfile -t files < <(git ls-files '*.go' ':!third_party')
     if [ "${#files[@]}" -eq 0 ]; then
       return 0
     fi
@@ -123,7 +123,7 @@ if want_go; then
 
   if [ "$FULL" -eq 1 ]; then
     RACE_PKGS=(
-      ./agent ./cmd/artex ./config ./db ./evidence ./guard
+      ./agent ./cmd/tenor ./config ./db ./evidence ./guard
       ./intercept ./llmpool ./llmrec ./mcphttp ./notify ./server
       ./sidequestion ./traffic ./traffic/rewrite
     )

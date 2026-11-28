@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/mkornfeld/tenor/db"
 )
 
 func TestCreateGoalsNilTask(t *testing.T) {

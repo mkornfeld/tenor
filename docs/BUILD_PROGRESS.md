@@ -1,0 +1,98 @@
+# Tenor build progress
+
+Tenor is being built out of a fork of ARTEX in milestones. Each milestone ends with a pause:
+run the listed test, record the outcome here, fix or re-plan, then continue. A milestone is
+merged only after its test passes.
+
+| # | Milestone | Status |
+|---|---|---|
+| M0 | Builds, baseline green, renamed to Tenor | in progress |
+| M1 | Research toolchain image (Lean, gcc/clang, uv, LAN models) | not started |
+| M2 | First proof: native worker proves a Lean theorem, harness checks it | not started |
+| M3 | General goal checks (command, reviewer, human) | not started |
+| M4 | Message board (per task and global) | not started |
+| M5 | Specialists and intent routing | not started |
+| M6 | Claude Code and Codex in every role | not started |
+| M7 | Progress tracking and key findings | not started |
+| M8 | Pentest code removed | not started |
+| M9 | First real research runs | not started |
+
+## M0: builds, baseline green, renamed to Tenor
+
+Branch: `m0-baseline-rename`. Started 2026-11-27.
+
+### Done
+
+- `go mod download` fetched every dependency, including the agent-loop library
+  (`github.com/BaaRai/Norma v0.4.11`, replacing `github.com/Autumn-27/norma`). `go build ./...`
+  passes.
+- Baseline on the untouched fork: `scripts/verify.sh --go-only` passed (gofmt, build, vet,
+  tests). No PostgreSQL was configured for that run, so database-dependent tests skipped
+  themselves.
+- Renamed ARTEX to Tenor in 513 tracked files: Go module path `github.com/mkornfeld/tenor`,
+  `cmd/tenor` and `cmd/tenor-archive-check`, compose services and image names, UI text,
+  HTTP header and cookie names, `TENOR_*` environment variables.
+- Old `ARTEX_*` environment variables still work: `config.ApplyLegacyEnv` copies each to its
+  `TENOR_*` name at start-up (a `TENOR_*` value wins), removes the old name from the process
+  environment, and prints a deprecation note. To be removed in M8.
+- README carries a fork notice crediting upstream ARTEX; the upstream Discord links are removed.
+- The agent-loop library is pinned in the repository at `third_party/norma` (2 MB, Apache-2.0,
+  unmodified) and `go.mod` replaces the module with that directory. The plan said
+  `go mod vendor`; that would have added 265 MB for every dependency, so only this one module
+  is kept in-repo. The Dockerfile copies it before `go mod download`, and the gofmt checks skip
+  `third_party/`.
+- `docker-compose.yml` and `docker-compose.ghcr.yml` set `name: tenor`, so container and volume
+  names do not depend on the checkout directory name.
+
+### Left untouched on purpose
+
+- `LICENSE` (AGPL-3.0) and `web/LICENSE`.
+- `CHANGELOG.md`: upstream history, kept as written.
+- The pentest feature text in the README and docs. It is rewritten when the pentest code is
+  removed (M8).
+
+### Findings from reading Norma
+
+- `harness.HookRunner.PreToolUse` can block a call (its message becomes the tool result) or
+  rewrite the input; `PostToolUse` returns nothing. Unread board posts therefore cannot be
+  delivered through hooks without blocking a call. M4 will append them to tool results by
+  wrapping the tools.
+- `norma/mcp` is client-only (`NewStdioClient`, `InProcessServer` builds client-side tools).
+  The harness-hosted MCP server for CLI agents (M6) is new code.
+- `tool.ToolContext` methods are nil-safe for progress reporting, and the repo already calls
+  `CoreTool.Call(ctx, raw, nil)`, so serving tools outside the agent loop is workable.
+
+### Issues hit
+
+- `traffic.TestSinkStripsAndMarks` failed after the rename: the test carried the old marker
+  name base64-encoded, which a text rename cannot see. Fixed by re-encoding. A search for other
+  base64 or hex encodings of the old name found none.
+
+### Test results (2026-11-28)
+
+| Check | Result |
+|---|---|
+| `scripts/verify.sh --go-only` on the untouched fork, no database | passed; database tests skipped |
+| `scripts/verify.sh` on the renamed tree, with PostgreSQL 16 (`TENOR_PG_DSN`) | passed: gofmt, build, vet, `go test -p 1 ./...`, web type-check and unit tests, posture, benchmark, changelog and bot checks |
+| `docker compose up -d --build` | image builds; `tenor-postgres-1` healthy, `tenor-tenor-1` listening on :8787 |
+| `http://127.0.0.1:8787/` | HTTP 200; page title reads "Tenor" |
+| Repository-wide search for the old name | only the README fork notice, `CHANGELOG.md`, `LICENSE` and `third_party/` |
+
+Not yet tested:
+
+- Starting a task in the UI. That needs the one-time setup (admin password) and an LLM profile,
+  which are the owner's to enter.
+- `scripts/verify.sh --full` (race tests and the web static build).
+- The GitHub Actions workflows, which have not run on this fork.
+
+### Still to do in M0
+
+- Rename the GitHub repository to `tenor` and point `origin` at it. The `gh` CLI is not
+  installed on this machine, so this needs the owner or a `gh` login.
+- Rename the checkout directory to `tenor`.
+
+### Open items
+
+- README, docs and scripts still reference published releases and container images
+  (`ghcr.io/mkornfeld/tenor`, GitHub releases) that this fork does not publish.
+- The update check queries the fork's GitHub releases, which do not exist yet.

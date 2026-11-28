@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
+	"github.com/mkornfeld/tenor/agent"
+	"github.com/mkornfeld/tenor/db"
 )
 
 // The worker-side heartbeat must keep a claim alive while it runs and, once

@@ -18,14 +18,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/config"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/egress"
-	"github.com/Autumn-27/artex/guard"
-	"github.com/Autumn-27/artex/intercept"
-	"github.com/Autumn-27/artex/notify"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/mkornfeld/tenor/config"
+	"github.com/mkornfeld/tenor/db"
+	"github.com/mkornfeld/tenor/egress"
+	"github.com/mkornfeld/tenor/guard"
+	"github.com/mkornfeld/tenor/intercept"
+	"github.com/mkornfeld/tenor/notify"
 )
 
 // This file implements the custom tool executor (docs/custom-tool-design.md). tools rows

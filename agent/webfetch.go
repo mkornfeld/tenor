@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"net/url"
 
-	"github.com/Autumn-27/artex/egress"
-	"github.com/Autumn-27/artex/intercept"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/mkornfeld/tenor/egress"
+	"github.com/mkornfeld/tenor/intercept"
 )
 
 // withWebFetch returns tools plus the WebFetch tool of an agent session. Every
