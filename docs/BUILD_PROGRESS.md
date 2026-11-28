@@ -102,3 +102,58 @@ Owner checked the UI on 2026-11-28 and approved. Merged into `main`.
 - README, docs and scripts still reference published releases and container images
   (`ghcr.io/mkornfeld/tenor`, GitHub releases) that this fork does not publish.
 - The update check queries the fork's GitHub releases, which do not exist yet.
+
+## M1: research toolchain image
+
+Branch: `m1-research-toolchain`. Started 2026-11-28.
+
+### Done
+
+- Image: `build-essential`, `clang`, `cmake`, `gdb`, `pkg-config`, `libgmp-dev`; uv 0.13.10 and
+  elan v4.4.0 from checksum-pinned release tarballs; Lean 4.36.0; Mathlib v4.36.0 fetched with
+  its prebuilt cache into `/opt/lean/mathlib-template` (source in `lean/mathlib-template/`).
+- `lean`, `lake` and `leanc` are linked straight to the toolchain, not to elan's proxies, so
+  agent commands need no extra environment variable. The plan's additions to the command
+  environment allowlist turned out not to be needed: uv keeps its cache and Python installs
+  under the executor's home.
+- `lean-mathlib File.lean` checks a file against the prebuilt Mathlib without a Lake project.
+- System git config trusts the root-owned template directories, which Lake inspects.
+- Built-in deny rules that fire on ordinary code and build commands are switched off once
+  (`db/intercept_research_rules.go`); mkfs, dd to a device, deleting system directories and the
+  fork bomb rule stay on. This is global, so it also applies to pentest-style tasks.
+- `docker-compose.yml` defines `host.docker.internal`, so the container can reach a model
+  server on the host.
+
+### Measurements (2026-11-28, as the executor user uid 10001, minimal environment)
+
+| Check | Result |
+|---|---|
+| `lean-mathlib` on a file importing Mathlib | passes in 6 to 12 s |
+| `lake env lean File.lean` from the template | passes in about 9 s |
+| Own Lake project with a path dependency on the template's Mathlib | passes; 83 s the first time, 33 s on a second project, 13 s after an edit |
+| `gcc` hello world; `clang --version` | passes (clang 14) |
+| `uv run` on a script declaring `sympy` | passes in about 4 s, Python 3.12 |
+| Writing under `/opt/lean` as the executor | refused, as intended |
+| Database tests for the rule defaults | pass |
+
+Image size grew from 6.0 GB to 20.3 GB (Mathlib build 7.4 GB, Lean toolchain 3.2 GB).
+
+### Findings
+
+- `lean` exits 0 on a file that uses `sorry`; it only prints a warning. The M2 checker must
+  look for it explicitly and inspect `#print axioms`.
+- The model URL guard (`server/server_mgmt.go`) covers only model listing and triage. Agent
+  calls and the connection test already reach private and LAN addresses, so local and LAN
+  models work for inference today; only the "list models" button is refused for them unless
+  `TENOR_LLM_PRIVATE_ENDPOINTS` names the endpoint.
+- Running the stack from the checkout leaves a root-owned `data/` inside the Go module, and
+  `go build ./...` then fails on `data/exec-home`. Worked around by writing a `go.mod` marker
+  into `data/` from inside the container. Needs a permanent fix.
+
+### Still to do in M1
+
+- A setting and UI editor for the private model endpoints used by model listing.
+- Presets for Ollama, llama.cpp, vLLM and LM Studio in the LLM profile form.
+- A tool-calling check in the connection test.
+- Test against a real local or LAN model server (none is installed on this machine).
+- Full `scripts/verify.sh` run on the branch.

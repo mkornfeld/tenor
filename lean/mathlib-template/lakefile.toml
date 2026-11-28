@@ -1,0 +1,13 @@
+# The Lake project the image builds at /opt/lean/mathlib-template. It exists to
+# hold a prebuilt Mathlib that agent proofs check against; the Dockerfile fills in
+# the Mathlib revision and writes the matching lean-toolchain file.
+name = "tenor-check"
+defaultTargets = ["TenorCheck"]
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "@MATHLIB_REV@"
+
+[[lean_lib]]
+name = "TenorCheck"

@@ -40,6 +40,11 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    # Lets the container reach a model server running on this machine (Ollama,
+    # llama.cpp, vLLM, LM Studio) as http://host.docker.internal:<port>. Docker
+    # Desktop defines the name itself; on Linux this line is what defines it.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       # Parts, not a pasted URL. PostgresDSN percent-encodes the password, so a
       # value with / ? % @ : or a space still connects. TENOR_PG_DSN, when set,
