@@ -188,8 +188,28 @@ Not yet tested:
 One detour worth knowing: the first version ran the tool probe on every connection test, which
 broke four server tests that assert a single request per test. Making it opt-in fixed them.
 
+### Local Qwen through Ollama (2026-11-28)
+
+`docker-compose.ollama.yml` is an optional overlay that runs an Ollama model server beside
+Tenor (CPU only, published on 127.0.0.1:11434, reachable from Tenor as `http://ollama:11434`).
+`qwen3:4b` (2.5 GB) is pulled into its volume.
+
+| Check, against `qwen3:4b` on this machine's CPU (8 cores, no GPU) | Result |
+|---|---|
+| Connection test, non-streaming | reply "OK" in 11.8 s |
+| Connection test, streaming | reply "OK" in 6.3 s |
+| Tool-calling probe, non-streaming and streaming | structured tool call returned; about 27 s each |
+| Model list fetched from inside the Tenor container | `qwen3:4b` listed |
+
+These ran Tenor's own probe functions (`agent.TestConnection`, `agent.TestToolCalling`) from a
+throwaway program, not the UI's test button, which needs the owner's login.
+
+At about 27 s per tool call this model is usable for testing the plumbing, not for real work.
+Whether a 4-billion-parameter model can carry a planner or worker role is unknown until M2.
+
 ### Still to do in M1
 
-- Owner's test with a real local or LAN model server, and a look at the two new UI pieces.
+- Owner's look at the new UI pieces: create an LLM profile for `qwen3:4b` (format `ollama`,
+  base URL `http://ollama:11434/v1`) and press Test.
 - A permanent fix for `go build ./...` failing when the stack's `data/` directory sits inside
   the checkout.
