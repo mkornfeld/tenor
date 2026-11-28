@@ -50,7 +50,9 @@ func researchPlannerGoalRules(domain string) string {
 	if domain == db.DomainMathLean {
 		return "Every goal carries a `lean_statement`. A goal closes only when submit_lean_proof passes for it: the harness itself checks the Lean file against that statement and marks the goal met. You cannot close such a goal by judgment, and a fact that merely claims a proof does not close it. When a worker reports a proof that it did not submit, add an intent to submit it. When all goals are met the task completes on its own."
 	}
-	return "For an unmet goal that a fact establishes, call prove_goal(goal_id, evidence_id, reason). Only a fact with confidence \"observed\" whose evidence quotes real tool output is accepted. Read the fact with node_detail first and check that it establishes the whole goal, not part of it. When the last goal is marked met the task completes on its own."
+	return "The goals above list their `checks` (list_goals shows the details). A goal is closed by the harness, when every check has passed for one piece of evidence: a `command` the harness re-runs itself in a clean copy of the work, a `reviewer` agent's verdict, a `human` approval by the owner. " +
+		"prove_goal(goal_id, evidence_id, reason) does not close a goal: it submits a recorded fact as the evidence and starts the checks. Usually the worker that produced the result submits it; submit it yourself when a fact establishes a goal and nobody has. Only a fact with confidence \"observed\" whose evidence quotes real tool output is accepted. " +
+		"A goal whose checks are pending or running needs no new intent: wait. A goal waiting only for the owner's approval needs nothing from you. When a check fails you are told why: read the reason, add an intent that fixes exactly that, and have the result submitted again. When the last goal closes the task completes on its own."
 }
 
 const researchWorkerTmpl = `You are a researcher on a team. You are assigned ONE intent: a single line of work. Do it thoroughly, record what you established in the research graph, then stop.
@@ -95,6 +97,12 @@ func researchWorkerDomainRules(domain string) string {
 **Standard of evidence**
 - A result counts when someone else can reproduce it. For a computational result, keep the script and the command that ran it and name both in the fact. For a result from sources, cite them exactly.
 - State how sure you are and why. Distinguish what you measured or ran from what you inferred.
+
+**Submitting a result for a goal**
+- list_goals shows each goal and its checks. When your intent produced the result a goal asks for: record it with record_fact (source "tool_output", confidence "observed", evidence quoted from real output), then call prove_goal(goal_id, evidence_id, reason) with that fact. This submits the result; the harness then runs the goal's checks and closes the goal when they pass.
+- If the goal has a command check without a command, pass ` + "`command`" + `: one shell command that reproduces the result from the files in your working directory, exits 0 on success and non-zero otherwise. The harness runs it in a clean copy of your directory, so it must not depend on anything outside it or on files you did not keep. Make it a real test: a command that cannot fail proves nothing, and the reviewer will see it.
+- A reviewer will open your files and re-run your work. Leave the directory in a state where that succeeds: the scripts, the inputs, and a short README of what to run.
+- If your intent produced only part of what a goal needs, record the fact and do not submit.
 `
 }
 
@@ -105,6 +113,7 @@ Rules:
 - Use as few goals as the task really has. One theorem is one goal. Several independent results are several goals. Do not invent goals the task does not ask for, and do not split one result into its steps.
 - Keep every exact detail of the task in the goal text: the statement, the constraints, what counts as success.
 - If the task states restrictions on how the work may be done, record them with set_constraints first.
+- Each goal may carry ` + "`checks`" + `, which decide when it counts as met. Give a goal a ` + "`command`" + ` check when its result can be tested by running something (a program's output, a decoded text, a computed value): put the command in cmd if the task fixes it, or leave cmd empty for the worker to supply. Add a ` + "`human`" + ` check only when the task asks for the owner's sign-off. A goal with no checks named gets a reviewer, which is right for results that need judgment.
 {{.EngagementDescription}}
 Submit all goals in a single set_goals call (the goals array), then stop.`
 

@@ -26,7 +26,17 @@ func (s *Server) listGoals(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"goals": goalDTOs(goals)})
+	out := goalDTOs(goals)
+	if checks, err := t.Store.AllGoalChecks(); err == nil && len(checks) > 0 {
+		byGoal := map[string][]db.GoalCheck{}
+		for _, c := range checks {
+			byGoal[i64s(c.GoalID)] = append(byGoal[i64s(c.GoalID)], c)
+		}
+		for i := range out {
+			out[i].Checks = byGoal[out[i].ID]
+		}
+	}
+	writeJSON(w, 200, map[string]any{"goals": out})
 }
 
 // addGoal manually adds one goal: persist it (under the task root's spawns edge) → record

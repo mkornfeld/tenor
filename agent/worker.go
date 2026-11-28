@@ -377,13 +377,33 @@ func EnsureSessionDir(base, sessionID string) string {
 	return dir
 }
 
+// checkRunDirPrefix starts the name of a goal check's run directory: c<checkID>.
+const checkRunDirPrefix = "c"
+
+// EnsureCheckDir creates <base>/tasks/<taskID>/c<checkID>, the directory a goal
+// check works in, and returns it.
+func EnsureCheckDir(base string, taskID, checkID int64) string {
+	dir := filepath.Join(base, "tasks", strconv.FormatInt(taskID, 10), checkRunDirPrefix+strconv.FormatInt(checkID, 10))
+	makeRunDir(base, dir)
+	return dir
+}
+
+// IntentRunDir is the working directory of the worker run of an intent, whether
+// or not it exists.
+func IntentRunDir(base string, taskID, intentID int64) string {
+	return filepath.Join(base, "tasks", strconv.FormatInt(taskID, 10), "i"+strconv.FormatInt(intentID, 10))
+}
+
 // IsRunDirName reports whether name is a run directory inside a task directory:
-// main or i<intentID>.
+// main, i<intentID> or c<checkID>.
 func IsRunDirName(name string) bool {
 	if name == mainRunDirName {
 		return true
 	}
 	digits, ok := strings.CutPrefix(name, "i")
+	if !ok {
+		digits, ok = strings.CutPrefix(name, checkRunDirPrefix)
+	}
 	if !ok || digits == "" {
 		return false
 	}

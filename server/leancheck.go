@@ -26,36 +26,44 @@ func wireLeanChecker(p ExecPrivilege) {
 
 func leanRunner(p ExecPrivilege) verify.RunFunc {
 	return func(ctx context.Context, argv []string, stdin string) (string, int, error) {
-		if len(argv) == 0 {
-			return "", 0, errors.New("empty command")
-		}
-		path, err := exec.LookPath(argv[0])
-		if err != nil {
-			return "", 0, errors.New(argv[0] + " is not installed in this environment (the research image provides it)")
-		}
-		c := exec.CommandContext(ctx, path, argv[1:]...)
-		c.Dir = os.TempDir()
-		c.Env = agentProcessEnv(p)
-		applyExecCredential(c, p) // after c.Env: it sets the executor's HOME there
-		// Own process group, so a timeout kills Lean and anything it started.
-		if c.SysProcAttr == nil {
-			c.SysProcAttr = &syscall.SysProcAttr{}
-		}
-		c.SysProcAttr.Setpgid = true
-		c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
-		c.WaitDelay = 5 * time.Second
-		c.Stdin = strings.NewReader(stdin)
-		var out bytes.Buffer
-		c.Stdout, c.Stderr = &out, &out
-		err = c.Run()
-		var ee *exec.ExitError
-		switch {
-		case err == nil:
-			return out.String(), 0, nil
-		case errors.As(err, &ee):
-			return out.String(), ee.ExitCode(), nil
-		default:
-			return out.String(), -1, err
-		}
+		return runAsExecutor(ctx, p, os.TempDir(), argv, stdin)
+	}
+}
+
+// runAsExecutor runs argv in dir as the executor identity, with the executor's
+// allowlisted environment, and returns its combined output and exit code. err is
+// set only when the command could not be run. Cancelling ctx kills the command
+// and everything it started.
+func runAsExecutor(ctx context.Context, p ExecPrivilege, dir string, argv []string, stdin string) (string, int, error) {
+	if len(argv) == 0 {
+		return "", 0, errors.New("empty command")
+	}
+	path, err := exec.LookPath(argv[0])
+	if err != nil {
+		return "", 0, errors.New(argv[0] + " is not installed in this environment (the research image provides it)")
+	}
+	c := exec.CommandContext(ctx, path, argv[1:]...)
+	c.Dir = dir
+	// The real bash, not the PATH shim: this process is given its identity here.
+	c.Env = withoutBashShim(agentProcessEnv(p))
+	applyExecCredential(c, p) // after c.Env: it sets the executor's HOME there
+	if c.SysProcAttr == nil {
+		c.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	c.SysProcAttr.Setpgid = true
+	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+	c.WaitDelay = 5 * time.Second
+	c.Stdin = strings.NewReader(stdin)
+	var out bytes.Buffer
+	c.Stdout, c.Stderr = &out, &out
+	err = c.Run()
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+		return out.String(), 0, nil
+	case errors.As(err, &ee):
+		return out.String(), ee.ExitCode(), nil
+	default:
+		return out.String(), -1, err
 	}
 }

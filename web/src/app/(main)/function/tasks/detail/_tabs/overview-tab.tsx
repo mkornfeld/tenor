@@ -39,6 +39,7 @@ import type {
   Stats,
   Task,
   TaskConstraint,
+  GoalCheck,
   TaskGoal,
   TaskNode,
   TaskScopeRow,
@@ -539,8 +540,9 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     </Button>
                   </div>
                 ) : (
-                  <div key={g.id} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm">
-                    <StatusBadge domain="goal" value={g.state} />
+                  <div key={g.id} className="rounded-md border px-2.5 py-1.5 text-sm">
+                    <div className="flex items-center gap-2">
+                      <StatusBadge domain="goal" value={g.state} />
                     <span className="min-w-0 flex-1 break-words">{g.text}</span>
                     {g.vulnclass && (
                       <span className="bg-muted text-muted-foreground shrink-0 rounded px-1.5 py-0.5 text-xs">
@@ -565,6 +567,19 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     >
                       <Trash2Icon className="size-3.5 text-red-500" />
                     </Button>
+                    </div>
+                    {g.lean_statement && (
+                      <pre className="bg-muted mt-1.5 overflow-x-auto rounded px-2 py-1 font-mono text-xs whitespace-pre-wrap">
+                        {g.lean_statement}
+                      </pre>
+                    )}
+                    {(g.checks ?? []).length > 0 && (
+                      <div className="mt-1.5 grid gap-1">
+                        {(g.checks ?? []).map((c) => (
+                          <GoalCheckRow key={c.id} taskId={taskId} check={c} onDecided={() => void loadGoals()} />
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ),
               )}
@@ -1365,5 +1380,99 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+const CHECK_STATUS_CLASS: Record<GoalCheck["status"], string> = {
+  pending: "bg-muted text-muted-foreground",
+  running: "bg-blue-500/15 text-blue-600 dark:text-blue-400",
+  passed: "bg-green-500/15 text-green-700 dark:text-green-400",
+  failed: "bg-red-500/15 text-red-600 dark:text-red-400",
+};
+
+// One check of a goal: what it is, where it stands, why. A submitted goal that is
+// waiting for the owner shows the approve and reject buttons.
+function GoalCheckRow({ taskId, check, onDecided }: { taskId: string; check: GoalCheck; onDecided: () => void }) {
+  const [busy, setBusy] = React.useState(false);
+  const [rejecting, setRejecting] = React.useState(false);
+  const [note, setNote] = React.useState("");
+  const [open, setOpen] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const awaitingOwner = check.kind === "human" && check.status === "pending" && !!check.evidence_id;
+  const kindLabel: Record<GoalCheck["kind"], string> = {
+    formal_lean: t("Lean check"),
+    command: t("Command re-run"),
+    reviewer: t("Reviewer"),
+    human: t("Your approval"),
+  };
+  const statusLabel: Record<GoalCheck["status"], string> = {
+    pending: check.evidence_id ? t("waiting") : t("not submitted yet"),
+    running: t("running"),
+    passed: t("passed"),
+    failed: t("failed"),
+  };
+
+  async function decide(approve: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      await api.decideGoalCheck(taskId, check.id, approve, note.trim());
+      setRejecting(false);
+      setNote("");
+      onDecided();
+    } catch (e) {
+      setError(t("Could not record the decision: {error}", { error: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={`shrink-0 rounded px-1.5 py-0.5 ${CHECK_STATUS_CLASS[check.status]}`}>
+          {kindLabel[check.kind]}: {statusLabel[check.status]}
+        </span>
+        {check.detail && (
+          <button
+            type="button"
+            className="text-muted-foreground min-w-0 flex-1 truncate text-left"
+            onClick={() => setOpen((v) => !v)}
+          >
+            {check.detail.split("\n")[0]}
+          </button>
+        )}
+        {awaitingOwner && !rejecting && (
+          <>
+            <Button size="sm" className="h-6 px-2 text-xs" disabled={busy} onClick={() => void decide(true)}>
+              {t("Approve")}
+            </Button>
+            <Button size="sm" variant="outline" className="h-6 px-2 text-xs" disabled={busy} onClick={() => setRejecting(true)}>
+              {t("Reject")}
+            </Button>
+          </>
+        )}
+      </div>
+      {error && <p className="mt-1 text-red-500">{error}</p>}
+      {open && check.detail && (
+        <pre className="bg-muted mt-1 max-h-60 overflow-auto rounded px-2 py-1 font-mono whitespace-pre-wrap">{check.detail}</pre>
+      )}
+      {awaitingOwner && rejecting && (
+        <div className="mt-1 flex items-center gap-2">
+          <Input
+            className="h-7 text-xs"
+            placeholder={t("What is wrong? The team is told this and the goal stays open.")}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          <Button size="sm" variant="destructive" className="h-7 px-2 text-xs" disabled={busy || !note.trim()} onClick={() => void decide(false)}>
+            {t("Reject")}
+          </Button>
+          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={busy} onClick={() => setRejecting(false)}>
+            {t("Cancel")}
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

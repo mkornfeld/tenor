@@ -95,6 +95,10 @@ func (t *ToolSet) WorkerToolsFor() []actool.CoreTool {
 	}
 	if t.mathLean() {
 		tools = append(tools, t.submitLeanProof())
+	} else {
+		// The worker that produced a result submits it: it knows the command that
+		// reproduces it.
+		tools = append(tools, t.proveGoal())
 	}
 	return tools
 }
@@ -237,9 +241,23 @@ func (t *ToolSet) runSubmitLeanProof(ctx context.Context, in json.RawMessage, di
 		_ = t.ts.Link(intent, db.RelYields, factID)
 	}
 	t.writes.Facts++
+	out["fact_id"] = factID
+	// The Lean check has passed. Any other check of the goal (the owner's
+	// approval, a reviewer) still has to: the harness runs those now.
+	_ = t.ts.PassGoalCheckKind(goalID, db.CheckFormalLean, factID, "Lean accepted the proof; axioms: "+strings.Join(res.Axioms, ", "), "harness")
+	if o, err := t.ts.GoalChecksOutcome(goalID); err == nil && o.Total > 0 && !o.AllPassed() {
+		_ = t.ts.ResetGoalChecks(goalID, factID)
+		startGoalChecks(t.ts.ID(), goalID)
+		out["goal_met"] = false
+		out["note"] = "The proof passed the Lean check and is recorded. The goal has further checks, which the harness is running now; it closes when they pass."
+		if t.notify != nil {
+			t.notify()
+		}
+		return jsonResult(out)
+	}
 	_ = t.ts.Link(factID, db.RelProves, goalID)
 	_ = t.ts.SetNodeState(goalID, "met")
-	out["fact_id"], out["goal_met"] = factID, true
+	out["goal_met"] = true
 	if t.allGoalsMet() {
 		t.GoalMet = true
 		t.Reason = fmt.Sprintf("all goals are met (last: goal %d, closed by a harness-checked Lean proof)", goalID)

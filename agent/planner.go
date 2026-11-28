@@ -233,6 +233,8 @@ func hintAuthor(origin string) string {
 		return "The human (via the main agent)"
 	case "orchestrator":
 		return "A cross-task orchestration"
+	case "checks":
+		return "The harness (result of a goal check it ran)"
 	case "":
 		return "A source that was not recorded"
 	default:

@@ -457,6 +457,21 @@ export interface TaskGoal {
   state: string; // GoalState
   origin?: string;
   ts: string;
+  lean_statement?: string; // math-lean tasks: the goal as a Lean proposition
+  checks?: GoalCheck[]; // research tasks: what must pass before the goal counts as met
+}
+
+// One check on a goal. The harness runs formal_lean, command and reviewer checks; the owner decides a human check.
+export interface GoalCheck {
+  id: number;
+  goal_id: number;
+  kind: "formal_lean" | "command" | "reviewer" | "human";
+  required: boolean;
+  status: "pending" | "running" | "passed" | "failed";
+  evidence_id?: number; // the recorded result the check ran against; absent before any submission
+  detail?: string;
+  decided_by?: string;
+  updated_at: string;
 }
 
 // Operation constraints for the constraint management card (allow=permit / deny=forbid).

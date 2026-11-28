@@ -233,12 +233,17 @@ type GoalDTO struct {
 	State     string `json:"state"`
 	Origin    string `json:"origin,omitempty"`
 	TS        string `json:"ts"`
+	// LeanStatement is the goal as a Lean proposition (math-lean tasks).
+	LeanStatement string `json:"lean_statement,omitempty"`
+	// Checks are what must pass before the goal counts as met (research tasks).
+	Checks []db.GoalCheck `json:"checks,omitempty"`
 }
 
 func goalDTO(n *db.Node) GoalDTO {
 	var p struct {
-		Text      string `json:"text"`
-		VulnClass string `json:"vulnclass"`
+		Text          string `json:"text"`
+		VulnClass     string `json:"vulnclass"`
+		LeanStatement string `json:"lean_statement"`
 	}
 	_ = json.Unmarshal(n.Payload, &p)
 	return GoalDTO{
@@ -248,6 +253,8 @@ func goalDTO(n *db.Node) GoalDTO {
 		State:     n.State,
 		Origin:    n.Origin,
 		TS:        rfc3339(n.CreatedAt),
+
+		LeanStatement: p.LeanStatement,
 	}
 }
 

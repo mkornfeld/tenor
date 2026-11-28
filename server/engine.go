@@ -96,6 +96,10 @@ type Engine struct {
 	m        *Manager
 	debounce time.Duration
 
+	// onRound, when set, runs at the start of every planner wake-up of a live
+	// task. The server uses it to restart goal checks that were interrupted.
+	onRound func(t *Task)
+
 	bc *Broadcaster // live activity pub/sub (SSE)
 
 	started  sync.Map // taskID -> bool, so Run is idempotent per task
@@ -976,6 +980,18 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 				}
 			}
 			return // the goalless branch never enters planner.Plan
+		}
+		if e.onRound != nil {
+			e.onRound(t)
+		}
+		// Every open goal has been submitted and is waiting on its checks (a
+		// reviewer, the owner's approval), and no work is queued or running: there
+		// is nothing to plan. A failed check wakes the planner with its reason.
+		if waiting, err := t.Store.AllOpenGoalsAwaitChecks(); err == nil && waiting {
+			if active, err := t.Store.HasActiveIntent(); err == nil && !active {
+				t.drainTriggers()
+				return
+			}
 		}
 		// Run budget (off by default): no worker affordable any more → the forced
 		// wrap-up (once) instead of a normal round.

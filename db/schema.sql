@@ -1625,3 +1625,24 @@ CREATE INDEX IF NOT EXISTS idx_coverage_ledger_history_task ON coverage_ledger_h
 -- written with the guarded terminal status, cleared when the task moves back to a
 -- non-terminal state (revive), so an earlier run's reason never marks a later one.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS end_reason TEXT NOT NULL DEFAULT '';
+
+-- Goal checks (see migrations/0018_goal_checks.sql).
+CREATE TABLE IF NOT EXISTS goal_checks (
+    id               BIGSERIAL PRIMARY KEY,
+    exploration_id   BIGINT NOT NULL REFERENCES explorations(id) ON DELETE CASCADE,
+    goal_node_id     BIGINT NOT NULL REFERENCES exploration_nodes(id) ON DELETE CASCADE,
+    kind             TEXT NOT NULL CHECK (kind IN ('formal_lean','command','reviewer','human')),
+    spec             JSONB NOT NULL DEFAULT '{}'::jsonb,
+    required         BOOLEAN NOT NULL DEFAULT true,
+    status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','running','passed','failed')),
+    evidence_node_id BIGINT,
+    detail           TEXT NOT NULL DEFAULT '',
+    decided_by       TEXT NOT NULL DEFAULT '',
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (goal_node_id, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_goal_checks_exploration ON goal_checks(exploration_id);
+
+-- Per-task switch: every goal of the task also needs the owner's approval.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS require_approval BOOLEAN NOT NULL DEFAULT false;

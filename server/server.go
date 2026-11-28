@@ -277,8 +277,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			}
 			return a.TaskTimeoutWrapupMaxTurns, true
 		})
-		wireLeanChecker(s.execPriv)                                 // harness-run Lean check behind submit_lean_proof
-		wireCLIAgents(s.execPriv)                                   // Claude Code and Codex as agent backends
+		wireLeanChecker(s.execPriv) // harness-run Lean check behind submit_lean_proof
+		wireCLIAgents(s.execPriv)   // Claude Code and Codex as agent backends
+		s.wireGoalChecks()          // command, reviewer and approval checks on research goals
+		s.engine.onRound = s.resumeGoalChecks
 		wireAgentAugment(m.pg, s.skillDir, s.hostTools, s.execPriv) // wire visible skills/MCP + traffic/orchestration host tools into the agent toolset
 		domainReg := s.buildDomainReg()
 		wireTools(m.pg, domainReg)   // built-in tools table: filter per agent + override description/schema + inject defaults
@@ -852,6 +854,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks/{id}/constraints", s.addConstraint)            // constraint management: add a constraint (planner not notified)
 	mux.HandleFunc("PATCH /api/tasks/{id}/constraints/{cid}", s.editConstraint)    // constraint management: edit a constraint
 	mux.HandleFunc("DELETE /api/tasks/{id}/constraints/{cid}", s.deleteConstraint) // constraint management: delete a constraint
+	mux.HandleFunc("GET /api/tasks/{id}/checks", s.listTaskChecks)                 // goal checks of a research task
+	mux.HandleFunc("POST /api/tasks/{id}/checks/{cid}/decide", s.decideTaskCheck)  // the owner approves or rejects a submitted goal
 	mux.HandleFunc("POST /api/tasks/{id}/control", s.control)
 	mux.HandleFunc("PUT /api/tasks/{id}/llm", s.updateTaskLLMProfiles)
 	mux.HandleFunc("GET /api/tasks/{id}/llm/resolution", s.taskLLMResolutionHandler)
@@ -1804,11 +1808,12 @@ type createTaskReq struct {
 	CategoryID           *int64   `json:"category_id,omitempty"`
 	Description          string   `json:"description"`
 	Goal                 string   `json:"goal"`
-	Domain               string   `json:"domain,omitempty"`          // research domain: pentest (default), math-lean, general
-	LLMProfileID         *int64   `json:"llm_profile_id,omitempty"`  // the LLM profile to run this task on; omitted/null = use the active profile
-	LLMProfileIDs        []int64  `json:"llm_profile_ids,omitempty"` // ordered task-level profile chain; the first entry takes effect initially
-	SourceTaskIDs        []string `json:"source_task_ids,omitempty"` // direct, read-only inherited source tasks
-	CompanyIDs           []int64  `json:"company_ids,omitempty"`     // links the company scope and snapshots its current assets; does not copy assets or force intent generation
+	Domain               string   `json:"domain,omitempty"`           // research domain: pentest (default), math-lean, general
+	RequireApproval      bool     `json:"require_approval,omitempty"` // research tasks: every goal also needs the owner's approval
+	LLMProfileID         *int64   `json:"llm_profile_id,omitempty"`   // the LLM profile to run this task on; omitted/null = use the active profile
+	LLMProfileIDs        []int64  `json:"llm_profile_ids,omitempty"`  // ordered task-level profile chain; the first entry takes effect initially
+	SourceTaskIDs        []string `json:"source_task_ids,omitempty"`  // direct, read-only inherited source tasks
+	CompanyIDs           []int64  `json:"company_ids,omitempty"`      // links the company scope and snapshots its current assets; does not copy assets or force intent generation
 	TimeoutSeconds       int      `json:"timeout_seconds"`
 	LLMRotate            *bool    `json:"llm_rotate"`                  // distribute worker intents across the ordered profiles
 	PlanHeartbeatSeconds int      `json:"plan_heartbeat_seconds"`      // planner heartbeat interval (seconds); 0/omitted = default 600 (10min); floor = default = 600, lower values are raised to 600
@@ -1904,6 +1909,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		LLMRotate:       req.LLMRotate,
 		TargetGate:      req.TargetGate,
 		Domain:          req.Domain,
+		RequireApproval: req.RequireApproval && db.IsResearchDomain(req.Domain),
 	})
 	if err != nil {
 		if errors.Is(err, db.ErrTaskCategoryInvalid) || errors.Is(err, db.ErrTaskCategoryNotFound) {

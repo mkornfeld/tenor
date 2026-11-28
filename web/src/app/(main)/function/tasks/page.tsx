@@ -3168,6 +3168,7 @@ function CreateTaskSheet({
   const [timeoutMin, setTimeoutMin] = React.useState(""); // task-level timeout (minutes); empty/0 = no limit
   const [heartbeatMin, setHeartbeatMin] = React.useState("10"); // planner heartbeat (minutes); default 10, minimum 10 (matching the backend)
   const [seedFirstIntent, setSeedFirstIntent] = React.useState(false); // dispatch a seed intent at creation so the worker starts without waiting for the first planner round; off by default, standard plan-then-execute
+  const [requireApproval, setRequireApproval] = React.useState(false); // research tasks: every goal also needs the owner's approval
   const [domain, setDomain] = React.useState<TaskDomain>("pentest"); // research domain: selects prompts, tools and how goals close
   const [coverageEnabled, setCoverageEnabled] = React.useState(true); // asset coverage feature; on by default. Off = no coverage computed/displayed, no scope accumulation, scope-related tools hidden (company links unaffected)
   const [interceptRules, setInterceptRules] = React.useState<AssetInterceptRuleInput[]>([]); // task-level asset intercept rules (this task only, never entering the global table)
@@ -3232,6 +3233,7 @@ function CreateTaskSheet({
         description: description.trim(),
         goal: goal.trim(),
         domain,
+        requireApproval: domain !== "pentest" && requireApproval,
         llmProfileIds: llmProfileIDs.map(Number),
         llmRotate,
         sourceTaskIds: sourceTaskIDs,
@@ -3262,6 +3264,7 @@ function CreateTaskSheet({
       setSeedFirstIntent(false);
       setCoverageEnabled(true);
       setDomain("pentest");
+      setRequireApproval(false);
       setInterceptRules([]);
       setCredentials([]);
       setUploadCount(0);
@@ -3390,6 +3393,12 @@ function CreateTaskSheet({
                     ? t("Open-ended research with a shell, compilers and Python. Goals close on recorded, observed results.")
                     : t("The original workflow: targets, assets, traffic capture and findings.")}
               </span>
+              {domain !== "pentest" && (
+                <label className="flex items-center gap-2 text-sm">
+                  <Switch checked={requireApproval} onCheckedChange={setRequireApproval} />
+                  {t("Require my approval before a goal counts as met")}
+                </label>
+              )}
             </div>
             <div className="grid gap-2">
               <Label htmlFor="goal">{t("Goal")}</Label>

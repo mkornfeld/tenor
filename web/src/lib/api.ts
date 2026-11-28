@@ -99,6 +99,7 @@ import type {
   TaskCategory,
   TaskDomain,
   TaskConstraint,
+  GoalCheck,
   TaskGoal,
   TaskLLMResolutions,
   TaskNode,
@@ -307,6 +308,7 @@ export const api = {
     description: string;
     goal: string;
     domain?: TaskDomain;
+    requireApproval?: boolean;
     llmProfileIds?: number[];
     llmRotate?: boolean;
     sourceTaskIds?: string[];
@@ -324,6 +326,7 @@ export const api = {
       description: input.description,
       goal: input.goal,
       domain: input.domain ?? "pentest",
+      require_approval: input.requireApproval ?? false,
       llm_profile_ids: input.llmProfileIds ?? [],
       llm_rotate: input.llmRotate ?? false,
       source_task_ids: input.sourceTaskIds ?? [],
@@ -460,6 +463,8 @@ export const api = {
   updateGoal: (id: string, goalId: string, text: string, vulnclass?: string) =>
     patch<TaskGoal>(`/tasks/${id}/goals/${goalId}`, { text, vulnclass: vulnclass ?? "" }),
   // Manually delete a goal (hard delete): notify the planner; deleting does not revive the task.
+  decideGoalCheck: (id: string, checkId: number, approve: boolean, note: string) =>
+    post<GoalCheck>(`/tasks/${id}/checks/${checkId}/decide`, { approve, note }),
   deleteGoal: (id: string, goalId: string) => del<{ ok: boolean }>(`/tasks/${id}/goals/${goalId}`),
 
   // ---- Operation constraints management (overview) ----

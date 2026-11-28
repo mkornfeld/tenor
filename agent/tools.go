@@ -1450,6 +1450,9 @@ func (t *ToolSet) listGoals() actool.CoreTool {
 	return t.readExpTool("list_goals", "List this task's goal nodes and their states (open/met), for judging whether they are met.",
 		obj(map[string]any{}),
 		func(context.Context, json.RawMessage) (actool.Result, error) {
+			if t.research() {
+				return jsonResult(t.goalsWithChecks())
+			}
 			g, _ := t.ts.ListByKind(db.KindGoal, 100)
 			return jsonResult(g)
 		})
@@ -1467,12 +1470,14 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 			"goal_id":     idp("goal node id"),
 			"evidence_id": idp("id of the finding/fact node that proves it"),
 			"reason":      str("why this evidence satisfies the goal"),
+			"command":     str("research tasks, when the goal has a command check without a command: the shell command that reproduces the result from the files in the evidence's working directory. The harness re-runs it in a clean copy; it must exit 0."),
 		}, "goal_id", "evidence_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				GoalID     json.RawMessage `json:"goal_id"`
 				EvidenceID json.RawMessage `json:"evidence_id"`
 				Reason     string          `json:"reason"`
+				Command    string          `json:"command"`
 			}
 			_ = json.Unmarshal(in, &a)
 			goal, ev := pid(a.GoalID), pid(a.EvidenceID)
@@ -1538,6 +1543,16 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 				}
 				if !check.Proven {
 					return actool.Errorf(fmt.Sprintf("prove_goal refused: finding %d cannot close goal %d (%s). The finding remains recorded and visible; bind at least one verified traffic_ref matching the finding's asset via bind_finding_traffic, or for non-HTTP goals prove with an observed tool_output fact. Goal %d stays open.", ev, goal, check.Reason, goal)), nil
+				}
+			}
+			// A goal with checks is not closed here: it is submitted, and the harness
+			// closes it when every check has passed.
+			if t.research() {
+				if goalNode.State == "met" {
+					return actool.Errorf(fmt.Sprintf("goal %d is already met", goal)), nil
+				}
+				if res, handled := t.submitGoalForChecks(goal, ev, a.Command); handled {
+					return res, nil
 				}
 			}
 			_ = t.ts.Link(ev, db.RelProves, goal)
@@ -2066,6 +2081,8 @@ type goalItem struct {
 	// LeanStatement is the goal as a Lean 4 proposition (math-lean tasks). A goal
 	// that carries one closes only through submit_lean_proof.
 	LeanStatement string `json:"lean_statement"`
+	// Checks are what must pass before the goal counts as met (research tasks).
+	Checks []goalCheckItem `json:"checks"`
 }
 
 // addOneGoal attaches a goal node (open) to the exploration graph: linked to the
@@ -2103,6 +2120,9 @@ func (t *ToolSet) addOneGoal(ctx context.Context, it goalItem) (int64, error) {
 	if of, _ := t.ts.OriginFactID(); of > 0 && id > 0 {
 		_ = t.ts.Link(of, db.RelSpawns, id) // goals descend from the task root (origin fact)
 	}
+	if err := t.attachGoalChecks(id, it.Checks, lean != ""); err != nil {
+		return id, fmt.Errorf("goal %d was added, but its checks were not: %w", id, err)
+	}
 	return id, nil
 }
 
@@ -2120,6 +2140,7 @@ func (t *ToolSet) setGoals() actool.CoreTool {
 			"goals":          map[string]any{"type": "array", "description": "[Prefer this] array of goals to add, processed in order. Each element: text (required, an independently verifiable final goal) + vulnclass (optional). The returned ids match this array in length and order.", "items": map[string]any{"type": "object"}},
 			"text":           str("[single] one independently verifiable final goal"),
 			"vulnclass":      str("[single] the corresponding vulnerability class (if clear), e.g. SQLi/IDOR; may be empty for business-logic goals"),
+			"checks":         map[string]any{"type": "array", "description": "[single; research tasks; also allowed on each element of goals] what must pass before the goal counts as met. Each element: kind = \"command\" (the harness re-runs a command in a clean copy of the work; fields cmd, optional expect = text the output must contain, optional timeout_seconds; leave cmd empty if the command is only known once the work exists and the submitter will name it), \"reviewer\" (a second agent must check the result; optional instructions = what it must check for this goal) or \"human\" (the owner must approve). Omit checks for the default: a reviewer. A goal with a lean_statement always gets the Lean check and needs no others.", "items": map[string]any{"type": "object"}},
 			"lean_statement": str("[single; math-lean tasks] the goal as a Lean 4 proposition, a term of type Prop that elaborates with `import Mathlib` and nothing else in scope, e.g. \"∀ a b : Nat, a + b = b + a\". Not a `theorem` declaration and no proof. Required for every goal of a math-lean task (also inside the goals array); the harness checks that Lean accepts it. Such a goal closes only when submit_lean_proof passes."),
 		}),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
