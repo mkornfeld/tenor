@@ -7,15 +7,19 @@ merged only after its test passes.
 | # | Milestone | Status |
 |---|---|---|
 | M0 | Builds, baseline green, renamed to Tenor | done 2026-11-28 |
-| M1 | Research toolchain image (Lean, gcc/clang, uv, local and LAN models) | in progress |
-| M2 | First proof: native worker proves a Lean theorem, harness checks it | not started |
+| M1 | Research toolchain image (Lean, gcc/clang, uv, local and LAN models) | done 2026-11-28 |
+| M2 | First proof: research domains, harness-run Lean check | done 2026-11-28 |
+| M6 | Claude Code and Codex in every role (pulled forward, see below) | done 2026-11-28 |
 | M3 | General goal checks (command, reviewer, human) | not started |
 | M4 | Message board (per task and global) | not started |
 | M5 | Specialists and intent routing | not started |
-| M6 | Claude Code and Codex in every role | not started |
 | M7 | Progress tracking and key findings | not started |
 | M8 | Pentest code removed | not started |
 | M9 | First real research runs | not started |
+
+Order change (2026-11-28): M6 was moved ahead of M3 to M5 at the owner's request. The only
+model that runs on this machine is a 4-billion-parameter one on CPU, which cannot carry a role
+(see M2), so Codex and Claude Code are the practical way to run tasks here.
 
 ## M0: builds, baseline green, renamed to Tenor
 
@@ -207,9 +211,150 @@ throwaway program, not the UI's test button, which needs the owner's login.
 At about 27 s per tool call this model is usable for testing the plumbing, not for real work.
 Whether a 4-billion-parameter model can carry a planner or worker role is unknown until M2.
 
-### Still to do in M1
+### Sign-off
 
-- Owner's look at the new UI pieces: create an LLM profile for `qwen3:4b` (format `ollama`,
-  base URL `http://ollama:11434/v1`) and press Test.
-- A permanent fix for `go build ./...` failing when the stack's `data/` directory sits inside
-  the checkout.
+Merged into `main` on 2026-11-28 on the owner's go-ahead to move on. The owner's own look at the
+settings card and preset buttons is still outstanding, as is the permanent fix for
+`go build ./...` failing when the stack's `data/` directory sits inside the checkout.
+
+## M2: first proof
+
+Branch: `m2-first-proof`. Started 2026-11-28.
+
+### Done
+
+- **Domains.** `tasks.domain` (migration `0016_domains.sql`): `pentest` (the default, unchanged
+  behaviour), `math-lean`, `general`. The new-task form has a domain selector. A research task
+  skips the pentest target gate and target seeding, and has asset coverage and the asset target
+  gate off. The plan's `domains` table is not built: the three domains are defined in code
+  (`db/domain.go`) until user-defined domains are needed.
+- **Research prompts** (`agent/prompts_research.go`) for the planner, worker and goal
+  decomposer, with a domain paragraph each. They are code defaults; they are not yet editable in
+  the UI the way the pentest prompts are.
+- **Research tool sets** (`agent/research_tools.go`): graph, intent, fact and goal tools,
+  without the asset, scope, scanner, credential and finding tools.
+- **Lean check** (`verify/lean.go`). In a `math-lean` task every goal carries a
+  `lean_statement`, a Lean proposition. `set_goals` has Lean elaborate it and refuses a goal
+  whose statement Lean rejects. A goal closes only through `submit_lean_proof(goal_id, path,
+  theorem)`: the harness appends `theorem <random name> : (<statement>) := @<theorem>` and
+  `#print axioms` to the submitted file and runs Lean on it as the unprivileged executor. It
+  passes only if Lean exits cleanly and the axioms are within `propext`, `Classical.choice`,
+  `Quot.sound`. On a pass the harness records the proof (with its source) as a fact, links it to
+  the goal and marks the goal met; when the last goal closes the task completes.
+  `prove_goal` refuses a goal that has a Lean statement.
+- The plan's `skills/lean4/SKILL.md` is folded into the math-lean worker prompt.
+
+### Test results (2026-11-28)
+
+| Check | Result |
+|---|---|
+| Lean in the image, as the executor: correct proof / `sorry` / classical proof / malformed statement | passes with no axioms / rejected (`sorryAx`) / passes with the three standard axioms / rejected |
+| `go test ./verify` (verdicts against a fake Lean: axioms, `sorry`, `native_decide`, own axiom, wrong statement, swallowed footer, forged axioms line) | pass |
+| `go test ./agent` with PostgreSQL: domain stored and validated, tool sets per domain, goals need a statement, a failed check leaves the goal open, a pass closes it, the last goal completes the task, a path outside the run directory is refused | pass |
+| `go test -p 1 ./db ./server ./agent ./intercept ./verify` with PostgreSQL 16 | pass |
+| Live API on a throwaway instance: create a `math-lean` task; unknown domain; pentest goal gate still applies to pentest tasks | created / 400 with the list of domains / 400 as before |
+| Goal decomposition by `qwen3:4b` on this machine's CPU | failed after 14 minutes: the model wrote the correct `set_goals` call, including the right Lean statement, as text and never made a tool call |
+
+`scripts/verify.sh` failed on this branch only on four tests that list the expected
+migrations; they were updated. The full script then passed on the M6 branch, which contains
+this one (see M6).
+
+### Findings
+
+- The check stops mistakes, not deception. The goal statement is elaborated after the
+  submission in the same file, so notation, instances or macros declared by the submission can
+  change what the statement means. Hardening (checking the compiled proof in a separate
+  process) is left for when reviewer and human checks exist (M3).
+- A goal added by a human through the task page has no Lean statement, so it closes through
+  `prove_goal` on an observed fact, like a `general` goal.
+- One of the M1 tests left a rule switched on in the test database and failed on a second run
+  against the same database. It now restores the rule.
+- `tool.Result.Extra` lets a tool inject a message after its result. That is a better channel
+  for delivering unread board posts (M4) than wrapping tool results.
+- The task archive tables do not carry `domain`: a research task restored from an archive
+  would come back as `pentest`. To fix before archives are used for research tasks.
+
+## M6: Claude Code and Codex in every role
+
+Branch: `m6-cli-agents` (on top of M2). Started 2026-11-28.
+
+### Done
+
+- **Profile formats** `claude-cli` and `codex-cli` (migration `0017_cli_agent_profiles.sql`),
+  selectable in the LLM profile form. No API key and no base URL are needed. Model `default`
+  leaves the choice of model to the CLI. Which role runs on which CLI is decided the same way
+  as for any model: the task's profile, or a profile bound to the planner, worker or goals
+  agent.
+- **Harness MCP server** (`mcpserve/`): Streamable HTTP with JSON responses on a loopback
+  port. Each run registers its own tool list and gets a random bearer token, revoked when the
+  run ends. The tools served are the run's own in-process tool values, so a CLI planner's
+  `add_intent` or a CLI worker's `submit_lean_proof` changes the same state a native agent's
+  would, and each call passes the run's hooks (command rules, target gate) first.
+- **Runner** (`agent/clirun.go`): starts `claude -p --output-format stream-json` or
+  `codex exec --json` in the run's working directory, with the role prompt, and turns the
+  CLI's event stream into the same activity records a native run produces (thinking, text,
+  tool calls and results, token usage). The CLI uses its own shell and file tools; Tenor's
+  copies of those are not served.
+- The planner, the worker and the goal decomposer switch to the runner when the profile they
+  resolve to is a CLI profile. The goal decomposer runs with the CLI's shell and file writes
+  off.
+- **Identity.** A CLI process starts as the executor, like every agent process. When a login
+  directory is mounted it runs as that directory's owner instead (keeping the executor group
+  for its run directory), with a home of its own, so it can read the login and write refreshed
+  tokens back while no other agent process can read it.
+- **Image**: Claude Code 2.1.328 and Codex 0.172.0, pinned. `docker-compose.yml` mounts
+  `cli-login/claude` and `cli-login/codex`; `cli-login/README.md` explains the one-time login
+  and the alternatives (your own `~/.claude` / `~/.codex`, an API key, or a Claude
+  subscription token from `claude setup-token`).
+- A CLI profile also works where the harness needs a plain completion (connection test,
+  summaries): it answers with one tool-less CLI session.
+
+### Test results (2026-11-28)
+
+| Check | Result |
+|---|---|
+| `go test ./mcpserve`: protocol, missing / wrong / revoked token, one run cannot call another run's tools, a tool call of an ended run gets a cancelled context, loopback-only listener | pass |
+| `go test ./agent` runner tests with fake `claude` and `codex` executables: both event streams, arguments and prompt delivery, MCP configuration, error reports, stop on cancel and on time budget (including the CLI's own child process), hooks can refuse or rewrite a harness call | pass |
+| Real Codex 0.172.0 on the host against the real MCP server (`TENOR_CLI_E2E=codex go test ./agent -run TestCLIEndToEnd`) | pass in 8 s: Codex used its own shell in the working directory and called a harness tool |
+| Connection test of a `codex-cli` profile inside the container, using the mounted login | reply "OK" in 2.9 s |
+| **Task in the container, Codex as goal decomposer, planner and worker**: "Prove `theorem t (a b : Nat) : a + b = b + a`" in domain `math-lean` | done in 65 s. Goal written with statement `∀ a b : Nat, a + b = b + a`; planner issued one intent; worker wrote the file and called `submit_lean_proof`; the harness check passed with no axioms and closed the goal; the task completed. About 340k input tokens (307k of them cached), 1k output |
+| **Harder task, same setup, after the fixes below**: irrationality of the square root of 2 from first principles, with two Mathlib lemmas forbidden | done in 86 s. Goal statement `∀ p q : Nat, 0 < p → 0 < q → p * p ≠ 2 * q * q`; the task's own restriction was recorded as a constraint; the worker wrote a 33-line descent proof with Codex's own shell, fixed one Lean error, and `submit_lean_proof` passed with the three standard axioms. About 335k input tokens (308k cached), 1.5k output |
+| Pausing a task while Codex was working | the Codex process was gone within 2 s |
+| Claude Code, by the owner on the main stack: login in `cli-login/claude`, profile of format "Claude Code (CLI agent)", connection test | worked (owner's report, 2026-11-28). The build session itself was not permitted to start a nested Claude Code, so a full task with Claude Code in a role has not been observed by it; the runner is otherwise tested against a fake executable replaying the documented event format |
+
+`scripts/verify.sh` with PostgreSQL 16 passed on this branch. Three small fixes landed while it
+ran; `gofmt`, `go vet ./...` and the server and agent test packages were rerun after them and
+pass.
+
+Bugs the real runs found, all fixed:
+
+- The goal decomposer was told "do not run shell commands or change files" as part of its
+  prompt. Codex recorded that as two constraints of the task, which then blocked the worker.
+  The note is now worded as a property of the role, with an instruction never to record it.
+- The server puts a `bash` wrapper first on `PATH` that switches to the executor identity. A
+  CLI process already runs under its final identity, so its shell failed with "cannot switch to
+  uid 10001: the process is not root". The wrapper directory is now removed from a CLI
+  process's `PATH`.
+- Tenor's interactive shell tools (`shell_open` and friends) were served to the CLI and cannot
+  work there. They are no longer served.
+
+### Sign-off
+
+The owner logged in with both CLIs through `cli-login/`, reported that both work, and approved
+on 2026-11-28. M2 and M6 merged into `main`.
+
+### Not built from the plan
+
+- Session resume (`0020_cli_sessions.sql`). Every CLI run is a fresh session. The planner's
+  prompt carries the whole situation each round, and a re-run worker starts from its intent
+  again; it does not see its previous session.
+- The main agent (the chat panel on a task) on a CLI profile falls back to the tool-less
+  completion, so it cannot use tools there. Use a model profile for the main agent.
+
+### Limits to know
+
+- The CLI's own shell commands do not pass Tenor's command rules or approval gates. They are
+  contained by the container and the unprivileged identity only.
+- Token budgets (off by default) do not count CLI runs yet. The task's token totals do.
+- A run that hits its time budget is killed; whatever it had not recorded through the harness
+  tools is lost. Native runs get a wrap-up turn; CLI runs do not.

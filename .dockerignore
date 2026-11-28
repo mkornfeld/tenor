@@ -18,4 +18,5 @@ bench/__pycache__
 bench/.env
 bench/scheduler.py
 bench/entrypoint_v2.sh
-bench/seed_v2.sh
+bench/seed_v2.sh# CLI agent logins hold tokens: never send them to the build
+cli-login

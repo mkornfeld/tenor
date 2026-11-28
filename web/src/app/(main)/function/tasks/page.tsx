@@ -137,6 +137,7 @@ import type {
   TaskArchive,
   TaskArchiveState,
   TaskCategory,
+  TaskDomain,
   TaskStatus,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -3167,6 +3168,7 @@ function CreateTaskSheet({
   const [timeoutMin, setTimeoutMin] = React.useState(""); // task-level timeout (minutes); empty/0 = no limit
   const [heartbeatMin, setHeartbeatMin] = React.useState("10"); // planner heartbeat (minutes); default 10, minimum 10 (matching the backend)
   const [seedFirstIntent, setSeedFirstIntent] = React.useState(false); // dispatch a seed intent at creation so the worker starts without waiting for the first planner round; off by default, standard plan-then-execute
+  const [domain, setDomain] = React.useState<TaskDomain>("pentest"); // research domain: selects prompts, tools and how goals close
   const [coverageEnabled, setCoverageEnabled] = React.useState(true); // asset coverage feature; on by default. Off = no coverage computed/displayed, no scope accumulation, scope-related tools hidden (company links unaffected)
   const [interceptRules, setInterceptRules] = React.useState<AssetInterceptRuleInput[]>([]); // task-level asset intercept rules (this task only, never entering the global table)
   const [credentials, setCredentials] = React.useState<TaskCredentialInput[]>([]); // test accounts declared at creation (#3); an empty password = the agent registers that account and records it
@@ -3229,6 +3231,7 @@ function CreateTaskSheet({
         categoryId: categoryID,
         description: description.trim(),
         goal: goal.trim(),
+        domain,
         llmProfileIds: llmProfileIDs.map(Number),
         llmRotate,
         sourceTaskIds: sourceTaskIDs,
@@ -3258,6 +3261,7 @@ function CreateTaskSheet({
       setHeartbeatMin("10");
       setSeedFirstIntent(false);
       setCoverageEnabled(true);
+      setDomain("pentest");
       setInterceptRules([]);
       setCredentials([]);
       setUploadCount(0);
@@ -3366,11 +3370,39 @@ function CreateTaskSheet({
               </div>
             </div>
             <div className="grid gap-2">
+              <Label htmlFor="task-domain">{t("Domain")}</Label>
+              <Select value={domain} onValueChange={(v) => setDomain(v as TaskDomain)}>
+                <SelectTrigger id="task-domain" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="pentest">{t("Penetration test")}</SelectItem>
+                    <SelectItem value="math-lean">{t("Mathematics (Lean proofs)")}</SelectItem>
+                    <SelectItem value="general">{t("General research")}</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <span className="text-muted-foreground text-xs">
+                {domain === "math-lean"
+                  ? t("Each goal gets a Lean statement and closes only when Tenor itself checks a submitted proof of it.")
+                  : domain === "general"
+                    ? t("Open-ended research with a shell, compilers and Python. Goals close on recorded, observed results.")
+                    : t("The original workflow: targets, assets, traffic capture and findings.")}
+              </span>
+            </div>
+            <div className="grid gap-2">
               <Label htmlFor="goal">{t("Goal")}</Label>
               <Textarea
                 id="goal"
                 className="min-h-32"
-                placeholder={t("What to achieve, e.g. gain admin panel access or server privileges")}
+                placeholder={
+                  domain === "math-lean"
+                    ? t("The statement to prove, in words or as a Lean theorem")
+                    : domain === "general"
+                      ? t("The question to answer or the result to produce, and what counts as success")
+                      : t("What to achieve, e.g. gain admin panel access or server privileges")
+                }
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
               />

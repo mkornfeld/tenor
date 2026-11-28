@@ -283,6 +283,17 @@ func (r *taskLLMRuntime) activeCfg() (agent.Config, bool) {
 	return agent.Config{}, false
 }
 
+// CLISelection implements agent.CLIBackend: when the source this task and role
+// resolve to is a CLI-agent profile, the role runs as that CLI and not as a
+// native loop.
+func (r *taskLLMRuntime) CLISelection(context.Context) (agent.CLISpec, bool) {
+	cfg, ok := r.activeCfg()
+	if !ok || !agent.IsCLIFormat(cfg.Format) {
+		return agent.CLISpec{}, false
+	}
+	return cfg.CLISpec(), true
+}
+
 // nonStreaming reports whether the task's currently-active LLM source is set to
 // non-streaming. Unresolvable → streaming (false), the safe default.
 func (r *taskLLMRuntime) nonStreaming() bool {

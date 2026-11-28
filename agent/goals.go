@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/llm"
@@ -162,16 +163,24 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 	// already contains the "extract operation constraints before decomposing goals" step
 	// (wording editable on the agent edit page); here we only need to wire the tool.
 	tools := []actool.CoreTool{tsx.setGoals(), tsx.setConstraints()}
+	research := tsx.research()
+	if research {
+		sys = researchGoalsSystem(tsx.domain(), dataDir)
+	}
 	// Wire add_task_scope only when we have a real asset store + task to write to.
 	// The scope-extraction tail is appended in lockstep so the prompt never asks for
 	// a tool that isn't present.
-	if as != nil && taskID > 0 {
+	if as != nil && taskID > 0 && !research {
 		tools = append(tools, tsx.addTaskScope())
 		sys += goalsScopeTail
 	}
 	userMsg := "Task goal:\n" + trimmedGoal
 	if d := strings.TrimSpace(desc); d != "" {
-		userMsg += "\n\nTask description (background information, may include target scope / flag count / engagement notes; for reference only — do not invent anything it does not mention):\n" + d
+		if research {
+			userMsg += "\n\nTask description (background; do not invent anything it does not mention):\n" + d
+		} else {
+			userMsg += "\n\nTask description (background information, may include target scope / flag count / engagement notes; for reference only — do not invent anything it does not mention):\n" + d
+		}
 	}
 	// Use captureRunSession on one session so a single strict retry keeps any
 	// prior tool results (constraints/scope) and shows the model its prior output.
@@ -180,6 +189,9 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 			r.Worker = "planner"
 			emit(r)
 		}
+	}
+	if spec, ok := cliSelection(ctx, prov); ok {
+		return decomposeGoalsCLI(ctx, spec, sys, userMsg, tools, dataDir, taskID, ts, beforeIDs, captureEmit)
 	}
 	session := agentcore.NewSession(agentcore.Options{
 		Provider:               prov,
@@ -264,4 +276,37 @@ func readNewGoals(ts *db.ExplorationStore, before map[int64]struct{}) ([]GoalSpe
 		}
 	}
 	return out, nil
+}
+
+// decomposeGoalsCLI is goal decomposition by a CLI agent: one session with
+// set_goals and set_constraints served over MCP and the CLI's own shell and file
+// writes switched off, then one stricter retry in a fresh session if no goal was
+// written.
+func decomposeGoalsCLI(ctx context.Context, spec CLISpec, sys, userMsg string, tools []actool.CoreTool, dataDir string, taskID int64, ts *db.ExplorationStore, before map[int64]struct{}, emit func(db.Activity)) ([]GoalSpec, error) {
+	in := cliRunInput{
+		System: sys, Prompt: userMsg, Tools: tools, Role: cliRoleNoExec,
+		WorkDir: ensureRunDir(dataDir, taskID, 0), MaxDuration: 30 * time.Minute,
+		Label: fmt.Sprintf("exp%d-goals", ts.ID()),
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt == 1 {
+			log.Printf("[goals] task %d: the CLI goal decomposer wrote no goal; retrying once with a stricter instruction", taskID)
+			in.Prompt = userMsg + "\n\n" + goalsStrictRetryPrompt
+		}
+		_, _, runErr := runCLIAgent(ctx, spec, in, emit)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if runErr != nil {
+			return nil, fmt.Errorf("goal decomposition failed: %w", runErr)
+		}
+		out, err := readNewGoals(ts, before)
+		if err != nil {
+			return nil, fmt.Errorf("goal decomposition failed to read persisted goals: %w", err)
+		}
+		if len(out) > 0 {
+			return out, nil
+		}
+	}
+	return nil, fmt.Errorf("%w after retry", ErrGoalDecompositionContract)
 }

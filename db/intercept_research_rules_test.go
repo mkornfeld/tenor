@@ -44,6 +44,8 @@ func TestResearchInterceptDefaultsRunOnce(t *testing.T) {
 	if _, err := d.Exec(`UPDATE intercept_rules SET enabled = true WHERE name = $1`, name); err != nil {
 		t.Fatal(err)
 	}
+	// The test database outlives this run: put the rule back as the seed left it.
+	t.Cleanup(func() { _, _ = d.Exec(`UPDATE intercept_rules SET enabled = false WHERE name = $1`, name) })
 	if err := d.seedResearchInterceptDefaults(); err != nil {
 		t.Fatal(err)
 	}

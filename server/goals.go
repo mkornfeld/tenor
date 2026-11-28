@@ -30,7 +30,9 @@ func (s *Server) launchTask(t *Task, seedText string, seedFirstIntent bool) {
 	if !s.engine.beginTaskOperation(t.ID) {
 		return
 	}
-	s.seed(t, seedText)
+	if !db.IsResearchDomain(t.Domain) {
+		s.seed(t, seedText) // a pentest task starts from the target named in its text; a research task has none
+	}
 	if seedFirstIntent {
 		s.seedFirstIntent(t)
 	}

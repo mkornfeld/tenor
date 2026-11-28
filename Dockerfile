@@ -353,6 +353,17 @@ RUN npm install -g "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" "@playwright/cli@
     && playwright install --with-deps chromium \
     && "$(npm root -g)/@playwright/mcp/node_modules/.bin/playwright-core" install chromium \
     && rm -rf /var/lib/apt/lists/*
+# CLI agents: Claude Code and Codex, which a profile of format claude-cli or
+# codex-cli runs as the engine behind a role (agent/clirun.go). Versions are
+# pinned because Tenor parses their event streams and passes them flags.
+ARG CLAUDE_CODE_VERSION=2.1.328
+ARG CODEX_VERSION=0.172.0
+RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" \
+    && claude --version && codex --version \
+    && npm cache clean --force
+# Where docker-compose.yml mounts the CLI logins (server/cliagents.go).
+ENV TENOR_CLAUDE_CONFIG_DIR=/app/cli/claude \
+    TENOR_CODEX_HOME=/app/cli/codex
 # Agent processes run as the executor with HOME and XDG_CACHE_HOME in the data
 # directory (server/execpriv_unix.go); the browsers installed above stay in root's
 # cache, which /root's 0711 lets the executor reach.

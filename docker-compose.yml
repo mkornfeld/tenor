@@ -92,6 +92,12 @@ services:
       # Mount skills/ from the project root into the container (overriding the image's built-in /app/skills);
       # skill changes require no image rebuild — the container reads the host copy.
       - ./skills:/app/skills
+      # Logins for the CLI agents (Claude Code, Codex). By default these are the
+      # project's own cli-login/ directories, filled by a one-time login (see
+      # cli-login/README.md). Point the variables at ~/.claude and ~/.codex to
+      # reuse the logins of this machine's user instead.
+      - ${TENOR_CLAUDE_LOGIN_DIR:-./cli-login/claude}:/app/cli/claude
+      - ${TENOR_CODEX_LOGIN_DIR:-./cli-login/codex}:/app/cli/codex
     restart: unless-stopped
 
 volumes:

@@ -77,7 +77,11 @@ const MAX_TOKENS_FIELD_HINTS: Record<string, string> = {
 };
 // LLM profile formats. The default in the create form is "anthropic"; "ollama" is the
 // keyless local-server format (base URL defaults to http://127.0.0.1:11434/v1).
-type ProfileFormat = "anthropic" | "openai" | "openai-responses" | "ollama" | "bedrock-gateway";
+type ProfileFormat = "anthropic" | "openai" | "openai-responses" | "ollama" | "bedrock-gateway" | "claude-cli" | "codex-cli";
+// A CLI agent (Claude Code, Codex) runs its own agent loop; Tenor starts it and serves it the harness tools.
+const isCliFormat = (f: string) => f === "claude-cli" || f === "codex-cli";
+// Stored as the model of a CLI profile that leaves the choice to the CLI.
+const CLI_DEFAULT_MODEL = "default";
 const OLLAMA_DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1";
 const EFFORT_LEVELS: { value: string; label: string }[] = [
   { value: NONE, label: t("Not sent (default)") },
@@ -381,7 +385,12 @@ function ProfileSheet({
     if (!open) return;
     setName(profile?.name ?? "");
     setFormat(
-      profile?.format === "openai" || profile?.format === "openai-responses" || profile?.format === "ollama" || profile?.format === "bedrock-gateway"
+      profile?.format === "openai" ||
+        profile?.format === "openai-responses" ||
+        profile?.format === "ollama" ||
+        profile?.format === "bedrock-gateway" ||
+        profile?.format === "claude-cli" ||
+        profile?.format === "codex-cli"
         ? profile.format
         : "anthropic",
     );
@@ -550,6 +559,12 @@ function ProfileSheet({
     keyPlaceholder = t("optional — a local Ollama server runs keyless");
     keyLabel = t("API Key (optional for Ollama)");
     basePlaceholder = OLLAMA_DEFAULT_BASE_URL;
+  } else if (isCliFormat(format)) {
+    keyLabel = t("API Key (optional for a CLI agent)");
+    keyPlaceholder = keyHint
+      ? t("Set ({hint}); leave empty to keep it", { hint: keyHint })
+      : t("optional — empty uses the login mounted into the container");
+    basePlaceholder = t("leave empty");
   } else if (format === "bedrock-gateway") {
     keyLabel = "Bearer token";
     basePlaceholder = "https://gateway.example.com/bedrock";
@@ -593,7 +608,15 @@ function ProfileSheet({
             </div>
             <div className="grid gap-2">
               <Label>{t("Format")}</Label>
-              <Select value={format} onValueChange={(v) => setFormat(v as ProfileFormat)}>
+              <Select
+                value={format}
+                onValueChange={(v) => {
+                  setFormat(v as ProfileFormat);
+                  // A CLI agent picks its own model unless one is named.
+                  if (isCliFormat(v) && !model.trim()) setModel(CLI_DEFAULT_MODEL);
+                  if (!isCliFormat(v) && model === CLI_DEFAULT_MODEL) setModel("");
+                }}
+              >
                 <SelectTrigger>
                   <SelectValue placeholder={t("Select a format")} />
                 </SelectTrigger>
@@ -603,10 +626,19 @@ function ProfileSheet({
                   <SelectItem value="openai-responses">OpenAI (Responses API)</SelectItem>
                   <SelectItem value="ollama">{t("Ollama (local, no key needed)")}</SelectItem>
                   <SelectItem value="bedrock-gateway">Bedrock gateway</SelectItem>
+                  <SelectItem value="claude-cli">{t("Claude Code (CLI agent)")}</SelectItem>
+                  <SelectItem value="codex-cli">{t("Codex (CLI agent)")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
           </div>
+          {isCliFormat(format) && (
+            <p className="text-muted-foreground text-xs">
+              {t(
+                "A CLI agent runs its own agent loop in the task's working directory, with its own shell and file tools, and reaches Tenor's tools (research graph, goals, proof check) through the harness. Without an API key it uses the login mounted into the container. Model \"default\" leaves the choice to the CLI. Its own shell commands are not subject to Tenor's command rules.",
+              )}
+            </p>
+          )}
 
           <div className="grid gap-2">
             <Label htmlFor="p-model">{t("Model")}</Label>
@@ -634,7 +666,7 @@ function ProfileSheet({
                     variant="outline"
                     size="icon"
                     className="shrink-0"
-                    disabled={loadingModels || format === "bedrock-gateway"}
+                    disabled={loadingModels || format === "bedrock-gateway" || isCliFormat(format)}
                     onClick={loadModels}
                     title={t("Load available models from the API")}
                   >
