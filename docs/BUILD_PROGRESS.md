@@ -10,7 +10,7 @@ merged only after its test passes.
 | M1 | Research toolchain image (Lean, gcc/clang, uv, local and LAN models) | done 2026-11-28 |
 | M2 | First proof: research domains, harness-run Lean check | done 2026-11-28 |
 | M6 | Claude Code and Codex in every role (pulled forward, see below) | done 2026-11-28 |
-| M3 | General goal checks (command, reviewer, human) | not started |
+| M3 | General goal checks (command, reviewer, human) | built; awaiting sign-off |
 | M4 | Message board (per task and global) | not started |
 | M5 | Specialists and intent routing | not started |
 | M7 | Progress tracking and key findings | not started |
@@ -358,3 +358,62 @@ on 2026-11-28. M2 and M6 merged into `main`.
 - Token budgets (off by default) do not count CLI runs yet. The task's token totals do.
 - A run that hits its time budget is killed; whatever it had not recorded through the harness
   tools is lost. Native runs get a wrap-up turn; CLI runs do not.
+
+## M3: general goal checks
+
+Branch: `m3-goal-checks`. Started 2026-11-28.
+
+### Done
+
+- **Checks on goals** (migration `0018_goal_checks.sql`, `db/goal_checks.go`). A goal of a
+  research task carries checks and closes only when every required one has passed for the same
+  piece of evidence. Kinds: `formal_lean` (M2), `command`, `reviewer`, `human`.
+- **Which checks a goal gets.** The goal decomposer can name them in `set_goals`. A goal with a
+  Lean statement gets the Lean check. A goal with none named gets a reviewer. A task created
+  with "Require my approval" gets a human check on every goal.
+- **Submitting.** `prove_goal(goal_id, evidence_id, reason, command?)` no longer closes a
+  research goal that has checks: it binds the checks to the evidence and starts them. Research
+  workers have `prove_goal` now, since the worker that produced a result knows how to reproduce
+  it. The evidence must still be an observed fact tied to recorded output.
+- **Running** (`server/checks.go`), in this order, stopping at the first failure:
+  - `command`: the harness copies the directory the evidence was produced in, runs the command
+    there as the unprivileged executor, and passes it on exit code 0 (and, if the goal names
+    one, an expected text in the output). The command comes from the goal, or from the
+    submitter if the goal left it open.
+  - `reviewer`: a reviewer agent gets the goal, the evidence and the same clean copy, with a
+    shell and read access to the team's records, and must call `review_verdict`. No verdict
+    counts as a fail. It runs on the task's profile unless a profile is bound to the
+    `reviewer` agent, and it works with a CLI profile.
+  - `human`: waits for the owner. The task overview shows each goal's checks with their status
+    and reason, and Approve / Reject buttons; a rejection needs a note.
+- **Outcome.** All passed: the goal is marked met, and with no goal left open the task
+  completes. A failure: the goal stays open and the planner is woken with the reason. A new
+  submission starts every check again for the new evidence.
+- While every open goal is waiting on its checks and no work is queued, the planner is not
+  woken, so a task waiting for approval costs nothing.
+- Checks interrupted by a pause or a restart go back to pending and run again when the task's
+  planner loop next wakes.
+
+### Test results (2026-11-28)
+
+| Check | Result |
+|---|---|
+| `go test ./agent` with PostgreSQL: default checks per domain, unknown kind refused, `prove_goal` submits and leaves the goal open, a command check without a command is refused, resubmission while a check runs is refused, an inferred fact is still refused, a goal closes only when every check passed, a decision is taken once, a new submission restarts the checks, a Lean goal with approval waits for the owner | pass |
+| `scripts/verify.sh` with PostgreSQL 16 on the final tree | passed |
+| **Live task on a throwaway instance, Codex in every role including reviewer**, domain `general`, "Require my approval" on: decode a Caesar-ciphered sentence and deliver `decode.py` that finds the shift itself | The goal decomposer attached a command check (`python3 decode.py`), a reviewer check with instructions, and the approval check. The worker wrote the script and recorded the result; the planner submitted it. The harness re-ran the command in a clean copy (exit 0, shift 3, correct plaintext), the reviewer read the script, re-ran it, re-encrypted the plaintext independently and passed it, and the task stopped to wait for approval, 97 s after creation |
+| Decision API: rejection without a note / deciding a non-approval check | refused with 400 each |
+| **Rejection** with a note asking for a round-trip line in the output | the planner was woken with the note, issued a fix, the new result was submitted, and command and reviewer checks ran again on the new evidence and passed, 2 minutes after the rejection |
+| **Approval** | goal met, task done within 5 s |
+| Planner rounds while waiting for approval | none (6 rounds before the approval, 6 after) |
+
+Whole task: about 1.13M input tokens (990k cached) and 6k output.
+
+### Differences from the plan
+
+- No `checking` goal state: a goal stays `open` while its checks run, and the checks carry the
+  progress. That avoided changing the node-state constraint and every query that reads it.
+- No `goal_check_runs` history table: each check keeps its latest result, and the activity log
+  has a line per run.
+- The reviewer is not prevented from being the same model as the author. Bind a different
+  profile to the `reviewer` agent to get an independent one (there is no UI row for that agent
+  until M5; it follows the task's profile until then).
