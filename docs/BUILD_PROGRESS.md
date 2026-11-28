@@ -102,3 +102,114 @@ Owner checked the UI on 2026-11-28 and approved. Merged into `main`.
 - README, docs and scripts still reference published releases and container images
   (`ghcr.io/mkornfeld/tenor`, GitHub releases) that this fork does not publish.
 - The update check queries the fork's GitHub releases, which do not exist yet.
+
+## M1: research toolchain image
+
+Branch: `m1-research-toolchain`. Started 2026-11-28.
+
+### Done
+
+- Image: `build-essential`, `clang`, `cmake`, `gdb`, `pkg-config`, `libgmp-dev`; uv 0.13.10 and
+  elan v4.4.0 from checksum-pinned release tarballs; Lean 4.36.0; Mathlib v4.36.0 fetched with
+  its prebuilt cache into `/opt/lean/mathlib-template` (source in `lean/mathlib-template/`).
+- `lean`, `lake` and `leanc` are linked straight to the toolchain, not to elan's proxies, so
+  agent commands need no extra environment variable. The plan's additions to the command
+  environment allowlist turned out not to be needed: uv keeps its cache and Python installs
+  under the executor's home.
+- `lean-mathlib File.lean` checks a file against the prebuilt Mathlib without a Lake project.
+- System git config trusts the root-owned template directories, which Lake inspects.
+- Built-in deny rules that fire on ordinary code and build commands are switched off once
+  (`db/intercept_research_rules.go`); mkfs, dd to a device, deleting system directories and the
+  fork bomb rule stay on. This is global, so it also applies to pentest-style tasks.
+- `docker-compose.yml` defines `host.docker.internal`, so the container can reach a model
+  server on the host.
+
+### Measurements (2026-11-28, as the executor user uid 10001, minimal environment)
+
+| Check | Result |
+|---|---|
+| `lean-mathlib` on a file importing Mathlib | passes in 6 to 12 s |
+| `lake env lean File.lean` from the template | passes in about 9 s |
+| Own Lake project with a path dependency on the template's Mathlib | passes; 83 s the first time, 33 s on a second project, 13 s after an edit |
+| `gcc` hello world; `clang --version` | passes (clang 14) |
+| `uv run` on a script declaring `sympy` | passes in about 4 s, Python 3.12 |
+| Writing under `/opt/lean` as the executor | refused, as intended |
+| Database tests for the rule defaults | pass |
+
+Image size grew from 6.0 GB to 20.3 GB (Mathlib build 7.4 GB, Lean toolchain 3.2 GB).
+
+### Findings
+
+- `lean` exits 0 on a file that uses `sorry`; it only prints a warning. The M2 checker must
+  look for it explicitly and inspect `#print axioms`.
+- The model URL guard (`server/server_mgmt.go`) covers only model listing and triage. Agent
+  calls and the connection test already reach private and LAN addresses, so local and LAN
+  models work for inference today; only the "list models" button is refused for them unless
+  `TENOR_LLM_PRIVATE_ENDPOINTS` names the endpoint.
+- Running the stack from the checkout leaves a root-owned `data/` inside the Go module, and
+  `go build ./...` then fails on `data/exec-home`. Worked around by writing a `go.mod` marker
+  into `data/` from inside the container. Needs a permanent fix.
+
+### Model support (2026-11-28)
+
+GLM, Kimi, DeepSeek and other open models run through a local model server, and Tenor talks to
+the server. Ollama, llama.cpp, vLLM and LM Studio all speak the OpenAI chat API, which the
+existing profile formats cover; the hosted DeepSeek, Moonshot and Zhipu APIs work as ordinary
+API profiles.
+
+- Connection test: with `check_tools` (sent by the UI's test button) a passing test is followed
+  by one request that asks the model to call a tool. The result is shown as "Tool calling
+  works" or a warning that says what is missing, including the case where the server prints the
+  call as text because its tool-call parser is not enabled. The probe is opt-in so existing
+  callers still make exactly one request.
+- Settings page: "Private model servers", a stored `host:port` allow-list merged with
+  `TENOR_LLM_PRIVATE_ENDPOINTS`, so the model list can be fetched from a LAN server without a
+  restart. A malformed entry is rejected by name.
+- LLM profile form: presets for Ollama, llama.cpp, vLLM and LM Studio. Each selects the keyless
+  OpenAI-compatible format (stored as `ollama`) and the server's default port on
+  `host.docker.internal`.
+
+| Check | Result |
+|---|---|
+| `scripts/verify.sh` on the branch, with PostgreSQL 16 | passed |
+| Tool-calling probe against fake servers (structured call, text answer, call printed as text, wrong tool, HTTP 400, streaming) | pass |
+| Allow-list parsing and guard construction | pass |
+| Web type-check and translation dictionary check | pass |
+| From the container, `curl http://host.docker.internal:18080/v1/models` against a stand-in server on the host | reachable |
+| Rebuilt image serves the new UI | yes |
+
+Not yet tested:
+
+- A real model server. None is installed on this machine (no GPU, 15 GB RAM), so the presets,
+  model listing and the tool-calling check have not been exercised against Ollama, llama.cpp,
+  vLLM or LM Studio.
+- The new settings card and preset buttons in a browser.
+
+One detour worth knowing: the first version ran the tool probe on every connection test, which
+broke four server tests that assert a single request per test. Making it opt-in fixed them.
+
+### Local Qwen through Ollama (2026-11-28)
+
+`docker-compose.ollama.yml` is an optional overlay that runs an Ollama model server beside
+Tenor (CPU only, published on 127.0.0.1:11434, reachable from Tenor as `http://ollama:11434`).
+`qwen3:4b` (2.5 GB) is pulled into its volume.
+
+| Check, against `qwen3:4b` on this machine's CPU (8 cores, no GPU) | Result |
+|---|---|
+| Connection test, non-streaming | reply "OK" in 11.8 s |
+| Connection test, streaming | reply "OK" in 6.3 s |
+| Tool-calling probe, non-streaming and streaming | structured tool call returned; about 27 s each |
+| Model list fetched from inside the Tenor container | `qwen3:4b` listed |
+
+These ran Tenor's own probe functions (`agent.TestConnection`, `agent.TestToolCalling`) from a
+throwaway program, not the UI's test button, which needs the owner's login.
+
+At about 27 s per tool call this model is usable for testing the plumbing, not for real work.
+Whether a 4-billion-parameter model can carry a planner or worker role is unknown until M2.
+
+### Still to do in M1
+
+- Owner's look at the new UI pieces: create an LLM profile for `qwen3:4b` (format `ollama`,
+  base URL `http://ollama:11434/v1`) and press Test.
+- A permanent fix for `go build ./...` failing when the stack's `data/` directory sits inside
+  the checkout.

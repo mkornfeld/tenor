@@ -1,0 +1,16 @@
+#!/bin/sh
+# Check Lean files against the image's prebuilt Mathlib without a Lake project:
+#   lean-mathlib File.lean [more lean arguments]
+# It runs the pinned `lean` with the module search path of /opt/lean/mathlib-template,
+# so `import Mathlib` resolves to compiled files and nothing is built. A proof that
+# needs its own multi-file project should use Lake with a path dependency on
+# /opt/lean/mathlib-template/.lake/packages/mathlib; see the lean4 skill.
+set -eu
+path_file=/opt/lean/LEAN_PATH
+if [ ! -r "$path_file" ]; then
+  echo "lean-mathlib: $path_file is missing; the image was built without the Mathlib template" >&2
+  exit 2
+fi
+LEAN_PATH="$(cat "$path_file")${LEAN_PATH:+:$LEAN_PATH}"
+export LEAN_PATH
+exec lean "$@"

@@ -1596,6 +1596,10 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		// Which request key carries the output cap (openai format only): "" = max_tokens,
 		// "max_completion_tokens" = the newer key. Omitted (nil) = the stored profile's choice.
 		MaxTokensField *string `json:"max_tokens_field"`
+		// When true, a passing test is followed by a second request that asks the model
+		// to call one tool, and the result is reported as tool_calling. Opt-in because it
+		// costs a second model call.
+		CheckTools bool `json:"check_tools"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -1748,9 +1752,22 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Return the model's actual reply so a "passed" test has evidence: you can see it really spoke, not just an HTTP 200.
-	writeJSON(w, 200, map[string]any{
+	out := map[string]any{
 		"ok": true, "latency_ms": lat.Milliseconds(), "model": cfg.Model, "reply": truncateReply(reply),
-	})
+	}
+	// The endpoint answers. Every agent role also needs tool calls, which a
+	// self-hosted server may not provide for a given model, so on request probe
+	// that too and report it beside the result. A failed probe does not fail the
+	// test: the profile still works for plain chat, and the note says what is missing.
+	if req.CheckTools {
+		if toolsOK, note, err := agent.TestToolCalling(r.Context(), cfg); err == nil {
+			out["tool_calling"] = toolsOK
+			if !toolsOK {
+				out["tool_calling_note"] = note
+			}
+		}
+	}
+	writeJSON(w, 200, out)
 }
 
 // sameLLMEndpoint reports whether two provider/base URL pairs resolve to the same
@@ -3943,24 +3960,28 @@ func (s *Server) settingsPayload() map[string]any {
 	}
 	limits := notifyLimits(s.m.pg)
 	return map[string]any{
-		"traffic_capture":          s.m.TrafficEnabled(),
-		"agent_traffic_binding":    s.m.pg.GetBool(settingAgentTrafficBinding, false),
-		"triage_profile_id":        s.triageProfileID(),
-		"triage_min_confidence":    s.triageMinConfidence(),
-		"llm_record":               s.m.LLMRecordEnabled(),
-		"web_search_enabled":       on,
-		"web_search_backend":       backend,
-		"brave_key_set":            strings.TrimSpace(braveKey) != "",
-		"tavily_key_set":           strings.TrimSpace(tavilyKey) != "",
-		"keenable_key_set":         strings.TrimSpace(keenableKey) != "",
-		"web_search_proxy":         maskedSecret(proxy), // proxies may carry user:pass: masked when set, "" = direct
-		"web_search_proxy_set":     proxy != "",
-		"global_proxy":             maskedSecret(s.m.GlobalProxy()), // global egress proxy, masked when set, "" = direct
-		"global_proxy_set":         s.m.GlobalProxy() != "",
-		"python_interpreter":       strings.TrimSpace(pyStored), // user/auto-set value (empty = use runtime detection)
-		"workers":                  s.m.Workers(),               // number of concurrent worker agents (default 3); applies to tasks started afterwards
-		"task_concurrency_enabled": concOn,                      // task concurrency cap switch (default off)
-		"task_concurrency_limit":   concLimit,                   // max simultaneously running tasks (default 5 when enabled)
+		"traffic_capture":       s.m.TrafficEnabled(),
+		"agent_traffic_binding": s.m.pg.GetBool(settingAgentTrafficBinding, false),
+		"triage_profile_id":     s.triageProfileID(),
+		"triage_min_confidence": s.triageMinConfidence(),
+		"llm_record":            s.m.LLMRecordEnabled(),
+		"web_search_enabled":    on,
+		"web_search_backend":    backend,
+		"brave_key_set":         strings.TrimSpace(braveKey) != "",
+		"tavily_key_set":        strings.TrimSpace(tavilyKey) != "",
+		"keenable_key_set":      strings.TrimSpace(keenableKey) != "",
+		"web_search_proxy":      maskedSecret(proxy), // proxies may carry user:pass: masked when set, "" = direct
+		"web_search_proxy_set":  proxy != "",
+		"global_proxy":          maskedSecret(s.m.GlobalProxy()), // global egress proxy, masked when set, "" = direct
+		"global_proxy_set":      s.m.GlobalProxy() != "",
+		"python_interpreter":    strings.TrimSpace(pyStored), // user/auto-set value (empty = use runtime detection)
+		// host:port model servers on private or loopback addresses that model listing may contact;
+		// the _env value comes from the environment and is shown read-only.
+		"llm_private_endpoints":     s.storedPrivateModelEndpoints(),
+		"llm_private_endpoints_env": strings.TrimSpace(os.Getenv(LLMPrivateEndpointsEnv)),
+		"workers":                   s.m.Workers(), // number of concurrent worker agents (default 3); applies to tasks started afterwards
+		"task_concurrency_enabled":  concOn,        // task concurrency cap switch (default off)
+		"task_concurrency_limit":    concLimit,     // max simultaneously running tasks (default 5 when enabled)
 		// LLM failover pool. Default off; when on, agents on the global active profile automatically
 		// switch to the next profile when the current one is unavailable. bind_fallback only matters when the pool is on (default off).
 		"llm_pool_enabled":       s.m.LLMPoolEnabled(),
@@ -4037,7 +4058,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		WebSearchProxy   *string `json:"web_search_proxy"`   // dedicated egress proxy (http/https/socks5); null = keep, "" = clear
 		GlobalProxy      *string `json:"global_proxy"`       // global egress proxy (http/https/socks5); null = keep, "" = clear (direct)
 		PythonInterp     *string `json:"python_interpreter"` // python interpreter path for the custom script tool
-		Workers          *int    `json:"workers"`            // number of concurrent worker agents (>0); applies to tasks started afterwards
+		// host:port allow-list of private model servers for model listing; null = keep, "" = clear
+		LLMPrivateEndpoints *string `json:"llm_private_endpoints"`
+		Workers             *int    `json:"workers"` // number of concurrent worker agents (>0); applies to tasks started afterwards
 		// task concurrency cap: max simultaneously "running" tasks. Off = unlimited; on, new tasks beyond the cap queue and start automatically as slots free up.
 		ConcurrencyEnabled *bool `json:"task_concurrency_enabled"`
 		ConcurrencyLimit   *int  `json:"task_concurrency_limit"`
@@ -4221,6 +4244,17 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.PythonInterp != nil {
 		if err := s.m.pg.SetSetting(settingPythonInterp, strings.TrimSpace(*req.PythonInterp)); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.LLMPrivateEndpoints != nil {
+		norm, err := normalizePrivateModelEndpoints(*req.LLMPrivateEndpoints)
+		if err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		if err := s.m.pg.SetSetting(settingLLMPrivateEndpoints, norm); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}

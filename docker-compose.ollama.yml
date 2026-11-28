@@ -1,0 +1,30 @@
+# Optional: run an Ollama model server beside Tenor, for local open models (Qwen,
+# DeepSeek, GLM, Kimi and others that Ollama can load).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.ollama.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.ollama.yml exec ollama ollama pull qwen3:4b
+#
+# In System → LLM, create a profile with format "ollama", base URL
+# http://ollama:11434/v1 and the model name you pulled.
+#
+# This service runs on the CPU. For a GPU, add the device reservation Docker
+# documents for your runtime, or run the model server on a machine that has one
+# and point a profile at its address instead.
+services:
+  ollama:
+    image: ollama/ollama:${OLLAMA_IMAGE_TAG:-latest}
+    volumes:
+      - ollama:/root/.ollama
+    # Reachable from this machine only; Tenor reaches it as http://ollama:11434.
+    ports:
+      - "127.0.0.1:11434:11434"
+    restart: unless-stopped
+
+  tenor:
+    environment:
+      # Lets the model list be fetched from the service above. Add further
+      # host:port entries here or on the settings page.
+      TENOR_LLM_PRIVATE_ENDPOINTS: ${TENOR_LLM_PRIVATE_ENDPOINTS:-ollama:11434}
+
+volumes:
+  ollama:

@@ -181,6 +181,82 @@ RUN pip install --no-cache-dir --break-system-packages \
       jinja2==3.1.4 \
       colorama==0.4.6 \
       tqdm==4.67.1
+# ---------------------------------------------------- research toolchains ---
+# What agent commands need for research work: a C/C++ toolchain, uv for Python
+# environments, and Lean 4 with a prebuilt Mathlib. Everything here is root-owned
+# and world-readable; agent commands run as the unprivileged executor and write
+# only under their own home and task directories.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential clang cmake gdb pkg-config libgmp-dev \
+    && rm -rf /var/lib/apt/lists/*
+# uv and elan from their release tarballs, verified against digests pinned here.
+ARG UV_VERSION=0.13.10
+ARG UV_SHA256_AMD64=bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+ARG UV_SHA256_ARM64=14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2
+ARG ELAN_VERSION=v4.4.0
+ARG ELAN_SHA256_AMD64=0e8250aa2be86c7af929ade68db617af9edc8b9ccf6eaf5ece228250d0d032e2
+ARG ELAN_SHA256_ARM64=45cde3006f82f98804c94cf2ca4949d117060a5f3cc8afa62f523759947ee21f
+# Lean and Mathlib move together: a Mathlib tag builds with exactly the Lean
+# release named in its lean-toolchain file. Bump both to the same version.
+ARG LEAN_VERSION=v4.36.0
+ARG MATHLIB_REV=v4.36.0
+ENV ELAN_HOME=/opt/elan
+RUN set -eux; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) RUST_ARCH=x86_64; uv_want="$UV_SHA256_AMD64"; elan_want="$ELAN_SHA256_AMD64" ;; \
+      arm64) RUST_ARCH=aarch64; uv_want="$UV_SHA256_ARM64"; elan_want="$ELAN_SHA256_ARM64" ;; \
+      *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    fetch() { url="$1"; want="$2"; out="$3"; \
+      curl -fsSL "$url" -o "$out"; \
+      [ -n "$want" ] || { echo "no pinned digest for $url" >&2; exit 1; }; \
+      got="$(sha256sum "$out" | cut -d' ' -f1)"; \
+      if [ "$want" != "$got" ]; then echo "checksum mismatch for $url: want $want got $got" >&2; exit 1; fi; }; \
+    mkdir -p /tmp/rt; \
+    fetch "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${RUST_ARCH}-unknown-linux-gnu.tar.gz" "$uv_want" /tmp/rt/uv.tar.gz; \
+    tar -xzf /tmp/rt/uv.tar.gz -C /tmp/rt --strip-components=1 --no-same-owner; \
+    install -m 0755 /tmp/rt/uv /tmp/rt/uvx /usr/local/bin/; \
+    fetch "https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/elan-${RUST_ARCH}-unknown-linux-gnu.tar.gz" "$elan_want" /tmp/rt/elan.tar.gz; \
+    tar -xzf /tmp/rt/elan.tar.gz -C /tmp/rt --no-same-owner; \
+    /tmp/rt/elan-init -y --no-modify-path --default-toolchain "leanprover/lean4:${LEAN_VERSION}"; \
+    rm -rf /tmp/rt; \
+    # elan fetches a toolchain on first use; fetch it now so the image holds it.
+    /opt/elan/bin/elan toolchain install "leanprover/lean4:${LEAN_VERSION}"; \
+    # Link the toolchain's own programs, not elan's proxies: a proxy consults and
+    # may write ELAN_HOME, which the executor cannot do and whose variable the
+    # command environment does not carry. elan stays installed for adding toolchains.
+    tc="$(/opt/elan/bin/elan which lean | xargs dirname)"; \
+    for b in lean lake leanc; do ln -s "$tc/$b" "/usr/local/bin/$b"; done; \
+    ln -s /opt/elan/bin/elan /usr/local/bin/elan; \
+    uv --version; lean --version; lake --version
+# A Lake project with Mathlib fetched and its prebuilt cache unpacked, so a proof
+# that imports Mathlib checks in seconds with nothing to compile. The download
+# cache is dropped after unpacking; the unpacked build stays.
+COPY lean/mathlib-template/ /opt/lean/mathlib-template/
+RUN set -eux; cd /opt/lean/mathlib-template; \
+    printf 'leanprover/lean4:%s\n' "$LEAN_VERSION" > lean-toolchain; \
+    sed -i "s|@MATHLIB_REV@|${MATHLIB_REV}|" lakefile.toml; \
+    lake update; \
+    lake exe cache get; \
+    lake build; \
+    rm -rf /root/.cache/mathlib; \
+    chmod -R a+rX /opt/lean /opt/elan; \
+    du -sh /opt/lean /opt/elan
+# The template is root-owned and agent commands run as the executor, so git would
+# refuse to read the package checkouts Lake inspects ("dubious ownership"). Trust
+# exactly those directories, system-wide. Also record the module search path once,
+# for lean-mathlib, which checks a file against the prebuilt Mathlib without Lake.
+COPY lean/lean-mathlib /usr/local/bin/lean-mathlib
+RUN set -eux; cd /opt/lean/mathlib-template; \
+    git config --system --add safe.directory /opt/lean/mathlib-template; \
+    for d in .lake/packages/*/; do \
+      git config --system --add safe.directory "/opt/lean/mathlib-template/${d%/}"; \
+    done; \
+    lake env printenv LEAN_PATH > /opt/lean/LEAN_PATH; \
+    chmod 0644 /opt/lean/LEAN_PATH; chmod 0755 /usr/local/bin/lean-mathlib; \
+    printf 'theorem t (a b : Nat) : a + b = b + a := by omega\n' > /tmp/t.lean; \
+    printf 'import Mathlib\n' | cat - /tmp/t.lean > /tmp/tm.lean; \
+    lean-mathlib /tmp/tm.lean; rm -f /tmp/t.lean /tmp/tm.lean
 # Node 22 from the official nodejs.org tarball: bookworm's apt nodejs is 18,
 # Playwright requires >=20, and 20 is end-of-life. 22 matches the CI and release
 # workflows. Verified against a digest pinned here rather than against the fetched

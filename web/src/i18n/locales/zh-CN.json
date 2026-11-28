@@ -2752,5 +2752,14 @@
   "Only for a self-hosted Bot API server or a relay. Changing it requires entering the token again.": "仅用于自托管的 Bot API 服务器或中转。修改后需要重新填写 Token。",
   "The bot uses long polling, so Tenor opens no inbound port. Messages it sends contain summaries and links, never evidence bodies or credentials.": "机器人使用长轮询，因此 Tenor 不会开放任何入站端口。它发送的消息只包含摘要和链接，绝不包含证据正文或凭据。",
   "The bot is off. Enter a token and switch it on.": "机器人已关闭。请填写 Token 并将其开启。",
-  "No chat is allowed yet: the bot refuses every chat and replies with its chat ID. Add your chat ID here to start using it.": "尚未允许任何聊天：机器人会拒绝所有聊天，并在回复中告知其聊天 ID。在此添加你的聊天 ID 即可开始使用。"
+  "No chat is allowed yet: the bot refuses every chat and replies with its chat ID. Add your chat ID here to start using it.": "尚未允许任何聊天：机器人会拒绝所有聊天，并在回复中告知其聊天 ID。在此添加你的聊天 ID 即可开始使用。",
+  "Tool calling works": "工具调用正常",
+  "Tool calling failed": "工具调用失败",
+  "{note}. Agents need tool calls, so this model cannot run tasks until that is fixed.": "{note}。智能体依赖工具调用，修复之前该模型无法运行任务。",
+  "Local server:": "本地服务器：",
+  "A preset selects the keyless OpenAI-compatible format and the server's default port on this machine. For a server elsewhere on your network, replace the host with its address, and add its host:port under Settings → Private model servers so the model list can be fetched.": "预设会选择无需密钥的 OpenAI 兼容格式，以及该服务器在本机上的默认端口。若服务器位于局域网中的其他机器，请将主机替换为其地址，并在 设置 → 私有模型服务器 中添加其 host:port，以便获取模型列表。",
+  "Saved private model servers": "已保存私有模型服务器",
+  "Private model servers": "私有模型服务器",
+  "Model servers on this machine or your local network, as host:port, separated by commas. Agents can already call a model at a private address; this list is what lets the model list be fetched from one.": "本机或局域网中的模型服务器，格式为 host:port，以逗号分隔。智能体本来就可以调用私有地址上的模型；此列表用于允许从这些服务器获取模型列表。",
+  "Also allowed by the server environment: {list}": "服务器环境变量同时允许：{list}"
 }
