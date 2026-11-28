@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/mkornfeld/tenor/agent"
 	"github.com/mkornfeld/tenor/mcpserve"
@@ -40,7 +41,9 @@ func wireCLIAgents(p ExecPrivilege) {
 // login directory, when one is mounted.
 func cliLauncher(p ExecPrivilege) agent.CLILauncher {
 	return func(c *exec.Cmd, spec agent.CLISpec) error {
-		c.Env = agentProcessEnv(p)
+		// The CLI is started with its final identity, so its own shell must be the
+		// real bash: the PATH shim would try to switch identity a second time.
+		c.Env = withoutBashShim(agentProcessEnv(p))
 		applyExecCredential(c, p) // after c.Env: it sets the executor's HOME there
 		var dir, env string
 		switch spec.Format {
@@ -59,6 +62,27 @@ func cliLauncher(p ExecPrivilege) agent.CLILauncher {
 		c.Env = append(c.Env, "DISABLE_AUTOUPDATER=1", "NO_COLOR=1", "CI=1")
 		return nil
 	}
+}
+
+// withoutBashShim returns env with the bash shim directory removed from PATH.
+func withoutBashShim(env []string) []string {
+	if bashShimDir == "" {
+		return env
+	}
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if rest, ok := strings.CutPrefix(kv, "PATH="); ok {
+			var keep []string
+			for _, dir := range filepath.SplitList(rest) {
+				if dir != bashShimDir {
+					keep = append(keep, dir)
+				}
+			}
+			kv = "PATH=" + strings.Join(keep, string(os.PathListSeparator))
+		}
+		out = append(out, kv)
+	}
+	return out
 }
 
 // loginDir returns the directory an environment variable names when it exists

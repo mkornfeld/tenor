@@ -309,6 +309,30 @@ Branch: `m6-cli-agents` (on top of M2). Started 2026-11-28.
 - A CLI profile also works where the harness needs a plain completion (connection test,
   summaries): it answers with one tool-less CLI session.
 
+### Test results (2026-11-28)
+
+| Check | Result |
+|---|---|
+| `go test ./mcpserve`: protocol, missing / wrong / revoked token, one run cannot call another run's tools, a tool call of an ended run gets a cancelled context, loopback-only listener | pass |
+| `go test ./agent` runner tests with fake `claude` and `codex` executables: both event streams, arguments and prompt delivery, MCP configuration, error reports, stop on cancel and on time budget (including the CLI's own child process), hooks can refuse or rewrite a harness call | pass |
+| Real Codex 0.172.0 on the host against the real MCP server (`TENOR_CLI_E2E=codex go test ./agent -run TestCLIEndToEnd`) | pass in 8 s: Codex used its own shell in the working directory and called a harness tool |
+| Connection test of a `codex-cli` profile inside the container, using the mounted login | reply "OK" in 2.9 s |
+| **Task in the container, Codex as goal decomposer, planner and worker**: "Prove `theorem t (a b : Nat) : a + b = b + a`" in domain `math-lean` | done in 65 s. Goal written with statement `∀ a b : Nat, a + b = b + a`; planner issued one intent; worker wrote the file and called `submit_lean_proof`; the harness check passed with no axioms and closed the goal; the task completed. About 340k input tokens (307k of them cached), 1k output |
+| Pausing a task while Codex was working | the Codex process was gone within 2 s |
+| Claude Code | **not run.** The session that built this was not permitted to start a nested Claude Code. Its runner is tested against a fake executable that replays the documented event format, and the flags are the documented ones, but no real Claude Code run has gone through Tenor yet |
+
+Bugs the real runs found, all fixed:
+
+- The goal decomposer was told "do not run shell commands or change files" as part of its
+  prompt. Codex recorded that as two constraints of the task, which then blocked the worker.
+  The note is now worded as a property of the role, with an instruction never to record it.
+- The server puts a `bash` wrapper first on `PATH` that switches to the executor identity. A
+  CLI process already runs under its final identity, so its shell failed with "cannot switch to
+  uid 10001: the process is not root". The wrapper directory is now removed from a CLI
+  process's `PATH`.
+- Tenor's interactive shell tools (`shell_open` and friends) were served to the CLI and cannot
+  work there. They are no longer served.
+
 ### Not built from the plan
 
 - Session resume (`0020_cli_sessions.sql`). Every CLI run is a fresh session. The planner's

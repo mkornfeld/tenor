@@ -656,6 +656,7 @@ func InstallBashShim(p ExecPrivilege) error {
 	if err := os.Setenv(envExecGID, execIDString(p.GID)); err != nil {
 		return err
 	}
+	bashShimDir = dir
 	return os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 

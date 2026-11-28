@@ -112,6 +112,8 @@ var cliOwnTools = map[string]bool{
 	"Read": true, "Write": true, "Edit": true, "MultiEdit": true, "LS": true, "Glob": true, "Grep": true,
 	"Bash": true, "Sleep": true, "sleep": true, "WebFetch": true, "web_search": true, "WebSearch": true,
 	"TodoWrite": true, "TaskOutput": true, "TaskStop": true, "TaskList": true,
+	// Tenor's interactive shell sessions need the native loop's task manager.
+	"shell_open": true, "shell_send": true, "shell_read": true, "shell_close": true, "shell_list": true,
 }
 
 // cliRole restricts what the CLI's own tools may do in a run.

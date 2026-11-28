@@ -26,6 +26,11 @@ const (
 	DefaultExecGID = 10001
 )
 
+// bashShimDir is the directory InstallBashShim put first on PATH, or "" when no
+// shim is installed. A process that already runs under its final identity (a CLI
+// agent) must not find the shim: it cannot switch identity again.
+var bashShimDir string
+
 // execDropArg is the argv marker of the MCP drop shim:
 // tenor __tenor-exec-drop <uid> <gid> -- <command> <args...>.
 const execDropArg = "__tenor-exec-drop"
