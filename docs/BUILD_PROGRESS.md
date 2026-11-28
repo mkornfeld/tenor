@@ -6,8 +6,8 @@ merged only after its test passes.
 
 | # | Milestone | Status |
 |---|---|---|
-| M0 | Builds, baseline green, renamed to Tenor | in progress |
-| M1 | Research toolchain image (Lean, gcc/clang, uv, LAN models) | not started |
+| M0 | Builds, baseline green, renamed to Tenor | done 2026-11-28 |
+| M1 | Research toolchain image (Lean, gcc/clang, uv, local and LAN models) | in progress |
 | M2 | First proof: native worker proves a Lean theorem, harness checks it | not started |
 | M3 | General goal checks (command, reviewer, human) | not started |
 | M4 | Message board (per task and global) | not started |
@@ -93,9 +93,9 @@ Not yet tested:
   and can be deleted once nothing uses it.
 - The stack was restarted from the new path and answers on :8787.
 
-### Still to do in M0
+### Sign-off
 
-- Owner's check of the UI (setup, start a task), then merge `m0-baseline-rename` into `main`.
+Owner checked the UI on 2026-11-28 and approved. Merged into `main`.
 
 ### Open items
 
