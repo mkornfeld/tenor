@@ -255,9 +255,9 @@ Branch: `m2-first-proof`. Started 2026-11-28.
 | Live API on a throwaway instance: create a `math-lean` task; unknown domain; pentest goal gate still applies to pentest tasks | created / 400 with the list of domains / 400 as before |
 | Goal decomposition by `qwen3:4b` on this machine's CPU | failed after 14 minutes: the model wrote the correct `set_goals` call, including the right Lean statement, as text and never made a tool call |
 
-`scripts/verify.sh` was run once on this branch before the last fixes and failed only on four
-tests that list the expected migrations; they were updated and the affected packages rerun. A
-full rerun of `verify.sh` on the final tree is still to do.
+`scripts/verify.sh` failed on this branch only on four tests that list the expected
+migrations; they were updated. The full script then passed on the M6 branch, which contains
+this one (see M6).
 
 ### Findings
 
@@ -318,8 +318,13 @@ Branch: `m6-cli-agents` (on top of M2). Started 2026-11-28.
 | Real Codex 0.172.0 on the host against the real MCP server (`TENOR_CLI_E2E=codex go test ./agent -run TestCLIEndToEnd`) | pass in 8 s: Codex used its own shell in the working directory and called a harness tool |
 | Connection test of a `codex-cli` profile inside the container, using the mounted login | reply "OK" in 2.9 s |
 | **Task in the container, Codex as goal decomposer, planner and worker**: "Prove `theorem t (a b : Nat) : a + b = b + a`" in domain `math-lean` | done in 65 s. Goal written with statement `∀ a b : Nat, a + b = b + a`; planner issued one intent; worker wrote the file and called `submit_lean_proof`; the harness check passed with no axioms and closed the goal; the task completed. About 340k input tokens (307k of them cached), 1k output |
+| **Harder task, same setup, after the fixes below**: irrationality of the square root of 2 from first principles, with two Mathlib lemmas forbidden | done in 86 s. Goal statement `∀ p q : Nat, 0 < p → 0 < q → p * p ≠ 2 * q * q`; the task's own restriction was recorded as a constraint; the worker wrote a 33-line descent proof with Codex's own shell, fixed one Lean error, and `submit_lean_proof` passed with the three standard axioms. About 335k input tokens (308k cached), 1.5k output |
 | Pausing a task while Codex was working | the Codex process was gone within 2 s |
 | Claude Code | **not run.** The session that built this was not permitted to start a nested Claude Code. Its runner is tested against a fake executable that replays the documented event format, and the flags are the documented ones, but no real Claude Code run has gone through Tenor yet |
+
+`scripts/verify.sh` with PostgreSQL 16 passed on this branch. Three small fixes landed while it
+ran; `gofmt`, `go vet ./...` and the server and agent test packages were rerun after them and
+pass.
 
 Bugs the real runs found, all fixed:
 
