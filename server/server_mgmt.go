@@ -2760,6 +2760,10 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	provider := strings.TrimSpace(req.Provider)
+	if agent.IsCLIFormat(llm.Format(provider)) {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "a CLI agent has no model list to fetch: leave the model empty to use the CLI's default, or type a model name the CLI accepts"})
+		return
+	}
 	// Ollama serves its model list keyless on the local server: no key gate.
 	if apiKey == "" && provider != "ollama" {
 		msg := "no API Key provided"

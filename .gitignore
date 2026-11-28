@@ -66,3 +66,7 @@ posture-runs/
 
 # benchmark runner output (one dir per run)
 benchmark-results/
+
+# CLI agent logins (cli-login/README.md): never commit tokens
+/cli-login/*/*
+!/cli-login/*/.gitkeep

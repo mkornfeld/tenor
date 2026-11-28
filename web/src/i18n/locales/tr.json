@@ -2769,5 +2769,11 @@
   "Open-ended research with a shell, compilers and Python. Goals close on recorded, observed results.": "Kabuk, derleyiciler ve Python ile açık uçlu araştırma. Hedefler kaydedilmiş, gözlemlenmiş sonuçlarla kapanır.",
   "The original workflow: targets, assets, traffic capture and findings.": "Özgün iş akışı: hedefler, varlıklar, trafik kaydı ve bulgular.",
   "The statement to prove, in words or as a Lean theorem": "İspatlanacak ifade; sözle veya Lean teoremi olarak",
-  "The question to answer or the result to produce, and what counts as success": "Yanıtlanacak soru veya üretilecek sonuç ve neyin başarı sayılacağı"
+  "The question to answer or the result to produce, and what counts as success": "Yanıtlanacak soru veya üretilecek sonuç ve neyin başarı sayılacağı",
+  "API Key (optional for a CLI agent)": "API Anahtarı (CLI ajanı için isteğe bağlı)",
+  "optional — empty uses the login mounted into the container": "isteğe bağlı — boşsa konteynere bağlanan oturum kullanılır",
+  "leave empty": "boş bırakın",
+  "Claude Code (CLI agent)": "Claude Code (CLI ajanı)",
+  "Codex (CLI agent)": "Codex (CLI ajanı)",
+  "A CLI agent runs its own agent loop in the task's working directory, with its own shell and file tools, and reaches Tenor's tools (research graph, goals, proof check) through the harness. Without an API key it uses the login mounted into the container. Model \"default\" leaves the choice to the CLI. Its own shell commands are not subject to Tenor's command rules.": "Bir CLI ajanı, görevin çalışma dizininde kendi kabuk ve dosya araçlarıyla kendi ajan döngüsünü çalıştırır ve Tenor'un araçlarına (araştırma grafiği, hedefler, ispat denetimi) harness üzerinden ulaşır. API anahtarı yoksa konteynere bağlanan oturumu kullanır. \"default\" modeli seçimi CLI'ye bırakır. Kendi kabuk komutları Tenor'un komut kurallarına tabi değildir."
 }

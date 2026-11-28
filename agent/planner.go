@@ -720,12 +720,18 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	// enters wrap-up in place (on the live ctx), so a stuck single round no longer
 	// bypasses wrap-up — no external hard-ctx backstop needed. ctx carries only
 	// pause / kill / shutdown.
-	_, _, err = captureRun(ctx, opts, input,
-		func(r db.Activity) {
-			if emit != nil {
-				r.Worker = "planner" // planner activity has no intent_id (it generates them)
-				emit(r)
-			}
-		})
+	plannerEmit := func(r db.Activity) {
+		if emit != nil {
+			r.Worker = "planner" // planner activity has no intent_id (it generates them)
+			emit(r)
+		}
+	}
+	if spec, ok := cliSelection(ctx, p.prov); ok {
+		// A CLI agent plans this round: a fresh session whose prompt carries the
+		// whole situation, with the planner's tools served over MCP.
+		_, _, err = runCLIAgent(ctx, spec, cliInputFromOptions(opts, input, cliRoleFull), plannerEmit)
+		return tsx.GoalMet, tsx.Reason, err
+	}
+	_, _, err = captureRun(ctx, opts, input, plannerEmit)
 	return tsx.GoalMet, tsx.Reason, err
 }

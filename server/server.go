@@ -278,6 +278,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			return a.TaskTimeoutWrapupMaxTurns, true
 		})
 		wireLeanChecker(s.execPriv)                                 // harness-run Lean check behind submit_lean_proof
+		wireCLIAgents(s.execPriv)                                   // Claude Code and Codex as agent backends
 		wireAgentAugment(m.pg, s.skillDir, s.hostTools, s.execPriv) // wire visible skills/MCP + traffic/orchestration host tools into the agent toolset
 		domainReg := s.buildDomainReg()
 		wireTools(m.pg, domainReg)   // built-in tools table: filter per agent + override description/schema + inject defaults
@@ -1702,6 +1703,11 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	// A CLI agent's key is optional (without one it uses the mounted login). The
+	// form never carries a stored key, so take it from the stored profile.
+	if agent.IsCLIFormat(cfg.Format) && cfg.APIKey == "" && stored != nil && stored.Format == req.Provider {
+		cfg.APIKey = strings.TrimSpace(stored.APIKey)
+	}
 	// Keyless formats (Ollama) skip the key resolution entirely.
 	if cfg.NeedsAPIKey() {
 		// API key resolution precedence: form input > the named profile's stored key > the global config's key.
@@ -1760,7 +1766,7 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 	// self-hosted server may not provide for a given model, so on request probe
 	// that too and report it beside the result. A failed probe does not fail the
 	// test: the profile still works for plain chat, and the note says what is missing.
-	if req.CheckTools {
+	if req.CheckTools && !agent.IsCLIFormat(cfg.Format) { // a CLI agent brings its own tool loop
 		if toolsOK, note, err := agent.TestToolCalling(r.Context(), cfg); err == nil {
 			out["tool_calling"] = toolsOK
 			if !toolsOK {

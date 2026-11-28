@@ -718,6 +718,16 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	// Experimental: when on, noa takes over context compression (archives persist under <workDir>/noa/<SessionID>).
 	noaSession := WorkerSessionID(ts.ID(), intent.ID)
 	enableNoa(&opts, w.noaEnabledFn, w.workDir, noaSession, noaWarn(noaSession))
+	if spec, ok := cliSelection(ctx, w.prov); ok {
+		// A CLI agent works this intent. Its session is not resumed: a re-run or a
+		// human message starts a fresh session from the same prompt.
+		if message != "" {
+			input += "\n\n" + workerChatMarker(requestID) + "\n[New intent entered via human conversation]\n" + message +
+				"\n\nExecute this human input first."
+		}
+		_, reason, err := runCLIAgent(ctx, spec, cliInputFromOptions(opts, input, cliRoleFull), emitWrap)
+		return reason, tsx.Writes(), err
+	}
 	ctx = attachSideCapture(ctx, &opts)
 	s := agentcore.NewSession(opts)
 	defer s.Close() // release the session's background-task manager (temp dir + processes)

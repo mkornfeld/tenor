@@ -2769,5 +2769,11 @@
   "Open-ended research with a shell, compilers and Python. Goals close on recorded, observed results.": "使用 shell、编译器和 Python 的开放式研究。目标依据已记录的、实际观察到的结果关闭。",
   "The original workflow: targets, assets, traffic capture and findings.": "原有流程：目标、资产、流量捕获和漏洞发现。",
   "The statement to prove, in words or as a Lean theorem": "要证明的命题，可用文字或 Lean 定理表述",
-  "The question to answer or the result to produce, and what counts as success": "要回答的问题或要产出的结果，以及怎样算成功"
+  "The question to answer or the result to produce, and what counts as success": "要回答的问题或要产出的结果，以及怎样算成功",
+  "API Key (optional for a CLI agent)": "API Key（CLI 智能体可选）",
+  "optional — empty uses the login mounted into the container": "可选 — 留空则使用挂载到容器内的登录",
+  "leave empty": "留空",
+  "Claude Code (CLI agent)": "Claude Code（CLI 智能体）",
+  "Codex (CLI agent)": "Codex（CLI 智能体）",
+  "A CLI agent runs its own agent loop in the task's working directory, with its own shell and file tools, and reaches Tenor's tools (research graph, goals, proof check) through the harness. Without an API key it uses the login mounted into the container. Model \"default\" leaves the choice to the CLI. Its own shell commands are not subject to Tenor's command rules.": "CLI 智能体在任务的工作目录中运行自己的智能体循环，使用自带的 shell 和文件工具，并通过 harness 访问 Tenor 的工具（研究图、目标、证明检查）。未填写 API Key 时使用挂载到容器内的登录。模型填 \"default\" 表示由 CLI 自行选择。它自己执行的 shell 命令不受 Tenor 命令规则约束。"
 }
